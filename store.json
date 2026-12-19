@@ -2,8 +2,13 @@
   {
     "id": "calculator",
     "name": "Calculator",
-    "version": "1.0",
-    "description": "Fast native GridOS calculator that fits cleanly inside the 480x800 shell.",
+    "version": "1.1",
+    "category": "Utilities",
+    "size": "4 KB",
+    "author": "repulsor0",
+    "icon": "calculator",
+    "description": "Fast native GridOS calculator with fluid button animations, sized cleanly for the 480x800 shell.",
+    "whats_new": "Added spring press animations, display flash on equals, and expression history.",
     "file": "apps/calculator.py"
   }
 ]
