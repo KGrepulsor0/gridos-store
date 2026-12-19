@@ -10,7 +10,7 @@
     "description": "Fast native GridOS calculator with fluid button animations, sized cleanly for the 480x800 shell.",
     "whats_new": "Added spring press animations, display flash on equals, and expression history.",
     "file": "apps/calculator.py"
-  }
+  },
   {
     "id": "muse",
     "name": "MUSE Music",
