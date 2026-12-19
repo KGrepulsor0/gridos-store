@@ -1,0 +1,9 @@
+[
+  {
+    "id": "calculator",
+    "name": "Calculator",
+    "version": "1.0",
+    "description": "Fast native GridOS calculator that fits cleanly inside the 480x800 shell.",
+    "file": "apps/calculator.py"
+  }
+]
