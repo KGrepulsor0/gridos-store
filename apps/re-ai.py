@@ -1,5 +1,20 @@
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtCore import QUrl
 
-<!DOCTYPE html>
+APP_META = {
+    "id": "reai",
+    "name": "RE:AI",
+    "sub": "RE:ARA Assistant",
+    "version": "1.0",
+    "category": "Productivity",
+    "author": "RE:ARA",
+    "icon": "notes",
+    "order": 17,
+    "description": "RE:AI Assistant concept for Project RE:ARA with suggestion prompts and local chat history.",
+}
+
+HTML_CODE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -666,3 +681,17 @@ if (messages.length > 0) {
 
 </body>
 </html>
+"""
+
+
+def build(shell):
+    root = QWidget()
+    lay = QVBoxLayout(root)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+
+    view = QWebEngineView(root)
+    view.setHtml(HTML_CODE, QUrl("https://reai.local/"))
+    lay.addWidget(view)
+
+    return root
