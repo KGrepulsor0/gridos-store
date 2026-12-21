@@ -82,5 +82,17 @@
     "description": "RE:ARA communication space with chat search and mobile-friendly 480x800 layout.",
     "whats_new": "Initial release with mobile sidebar and fixed CSS reset.",
     "file": "apps/rechat.py"
+  },
+  {
+    "id": "my_weather",
+    "name": "Weather",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "9 KB",
+    "author": "Community",
+    "icon": "browser",
+    "description": "Weather app for GridOS.",
+    "whats_new": "Latest release.",
+    "file": "apps/weather_forecast.py"
   }
 ]
