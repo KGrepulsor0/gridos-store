@@ -22,7 +22,7 @@
     "description": "Spotify-style local music player with playlists, liked songs, search, shuffle, and repeat.",
     "whats_new": "Native phone layout and dark PhoneFilePicker support.",
     "file": "apps/muse.py"
-}
+  },
   {
     "id": "rechat",
     "name": "RE:CHAT",
