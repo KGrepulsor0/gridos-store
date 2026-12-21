@@ -1,12 +1,61 @@
 import ast
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 APPS_DIR = ROOT / "apps"
 STORE_FILE = ROOT / "store.json"
 
-# Keep existing store.json metadata (descriptions, versions, authors, etc.)
+WRAPPER_TEMPLATE = '''from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtCore import QUrl
+
+APP_META = {meta}
+
+HTML_CODE = {html!r}
+
+
+def build(shell):
+    root = QWidget()
+    lay = QVBoxLayout(root)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+
+    view = QWebEngineView(root)
+    view.setHtml(HTML_CODE, QUrl("https://{app_id}.local/"))
+    lay.addWidget(view)
+
+    return root
+'''
+
+# 1. Auto-convert any raw apps/*.html into apps/*.py
+for html_file in sorted(APPS_DIR.glob("*.html")):
+    py_target = html_file.with_suffix(".py")
+    html_text = html_file.read_text(encoding="utf-8")
+
+    title_match = re.search(r"<title>(.*?)</title>", html_text, re.IGNORECASE | re.DOTALL)
+    app_name = title_match.group(1).strip() if title_match else html_file.stem.replace("_", " ").title()
+    app_id = re.sub(r"[^a-z0-9_]", "_", html_file.stem.lower())
+
+    meta = {
+        "id": app_id,
+        "name": app_name,
+        "sub": "Web App",
+        "version": "1.0",
+        "category": "Web",
+        "author": "Community",
+        "icon": "browser",
+        "order": 30,
+        "description": f"{app_name} web app for GridOS.",
+    }
+    py_target.write_text(
+        WRAPPER_TEMPLATE.format(meta=repr(meta), html=html_text, app_id=app_id),
+        encoding="utf-8",
+    )
+    print(f"Wrapped {html_file.name} -> {py_target.name}")
+
+# 2. Keep existing store.json metadata
 existing = {}
 if STORE_FILE.exists():
     try:
@@ -42,7 +91,7 @@ for py_file in sorted(APPS_DIR.glob("*.py")):
     size_kb = max(1, round(py_file.stat().st_size / 1024))
     prev = existing.get(app_id, {})
 
-    entry = {
+    entries.append({
         "id": app_id,
         "name": meta.get("name", prev.get("name", app_id.title())),
         "version": str(meta.get("version", prev.get("version", "1.0"))),
@@ -53,8 +102,7 @@ for py_file in sorted(APPS_DIR.glob("*.py")):
         "description": meta.get("description", prev.get("description", meta.get("sub", f"{meta.get('name', app_id)} app for GridOS."))),
         "whats_new": meta.get("whats_new", prev.get("whats_new", "Latest release.")),
         "file": f"apps/{py_file.name}",
-    }
-    entries.append(entry)
+    })
 
 STORE_FILE.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
 print(f"Updated store.json with {len(entries)} apps.")
