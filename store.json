@@ -74,12 +74,12 @@
   {
     "id": "reai",
     "name": "RE:AI",
-    "version": "1.0",
+    "version": "1.1",
     "category": "Productivity",
     "size": "14 KB",
     "author": "RE:ARA",
     "icon": "notes",
-    "description": "RE:AI Assistant concept for Project RE:ARA with suggestion prompts and local chat history.",
+    "description": "RE:AI Assistant for Project RE:ARA powered by the Gemini API.",
     "whats_new": "Latest release.",
     "file": "apps/re-ai.py"
   },
