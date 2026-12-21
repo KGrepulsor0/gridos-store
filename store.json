@@ -96,6 +96,18 @@
     "file": "apps/rechat.py"
   },
   {
+    "id": "my_maps",
+    "name": "Maps",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "9 KB",
+    "author": "Community",
+    "icon": "browser",
+    "description": "Maps app for GridOS.",
+    "whats_new": "Latest release.",
+    "file": "apps/rpk-maps.py"
+  },
+  {
     "id": "my_weather",
     "name": "Weather",
     "version": "1.0",
