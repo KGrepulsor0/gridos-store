@@ -14,13 +14,13 @@
   {
     "id": "muse",
     "name": "MUSE Music",
-    "version": "1.0",
+    "version": "1.1",
     "category": "Media",
     "size": "10 KB",
     "author": "KGrepulsor0",
     "icon": "notes",
     "description": "Spotify-style local music player with playlists, liked songs, search, shuffle, and repeat.",
-    "whats_new": "Initial release with 480x800 mobile layout and playlist quote fix.",
+    "whats_new": "Native phone layout and dark PhoneFilePicker support.",
     "file": "apps/muse.py"
-  }
+}
 ]
