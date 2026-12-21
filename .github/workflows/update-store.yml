@@ -1,0 +1,39 @@
+name: Auto-update store.json
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "apps/*.py"
+      - "generate_store.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-store:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Regenerate store.json
+        run: python generate_store.py
+
+      - name: Commit updated store.json
+        run: |
+          if git diff --quiet store.json; then
+            echo "store.json is already up to date."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add store.json
+            git commit -m "chore: auto-update store.json"
+            git push
+          fi
