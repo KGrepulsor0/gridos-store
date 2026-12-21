@@ -8,7 +8,7 @@ APP_META = {
     "id": "youtube",
     "name": "YouTube",
     "sub": "Mobile Web",
-    "version": "1.0",
+    "version": "1.1",
     "category": "Media",
     "author": "GridOS",
     "icon": "browser",
@@ -17,9 +17,7 @@ APP_META = {
 }
 
 MOBILE_UA = (
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/131.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0"
 )
 
 
