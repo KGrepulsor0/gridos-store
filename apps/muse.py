@@ -1,6 +1,5 @@
 from pathlib import Path
 from PyQt6.QtWidgets import (
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -11,7 +10,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PyQt6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
 
 APP_META = {
     "id": "muse",
@@ -68,6 +67,13 @@ def build(shell):
     audio = QAudioOutput(root)
     audio.setVolume(0.7)
     player.setAudioOutput(audio)
+
+    media_devices = QMediaDevices(root)
+
+    def _sync_audio_output():
+        audio.setDevice(QMediaDevices.defaultAudioOutput())
+
+    media_devices.audioOutputsChanged.connect(_sync_audio_output)
 
     songs = []  # list of Path
     current_idx = [-1]
@@ -131,6 +137,7 @@ def build(shell):
         current_idx[0] = idx
         p = songs[idx]
         list_widget.setCurrentRow(idx)
+        _sync_audio_output()
         player.setSource(QUrl.fromLocalFile(str(p)))
         player.play()
         now_title.setText(p.stem)
@@ -145,33 +152,28 @@ def build(shell):
             player.pause()
             play_btn.setText("▶")
         else:
+            _sync_audio_output()
             player.play()
             play_btn.setText("Ⅱ")
 
     def add_music():
-        dlg = QFileDialog(root, "Select Music Files", str(Path.home()))
-        dlg.setFileMode(QFileDialog.FileMode.ExistingFiles)
-        dlg.setNameFilter("Audio Files (" + " ".join(MUSIC_EXTS) + ");;All Files (*)")
-        dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)
-        dlg.setStyleSheet("""
-            QFileDialog, QDialog, QWidget { background: #141417; color: #f4f4f5; }
-            QLineEdit, QComboBox, QListView, QTreeView {
-                background: #1c1c21; color: #f4f4f5; border: 1px solid #3f3f46;
-            }
-            QPushButton {
-                background: #27272a; color: #f4f4f5; border: 1px solid #3f3f46;
-                border-radius: 6px; padding: 6px 12px;
-            }
-            QHeaderView::section { background: #1c1c21; color: #f4f4f5; padding: 4px; }
-        """)
-        dlg.resize(450, 520)
+        from ui_picker import PhoneFilePicker
+        start = Path.home() / "Music"
+        if not start.exists():
+            start = Path.home()
+        dlg = PhoneFilePicker(
+            root,
+            start_dir=start,
+            title="Select Music",
+            multi=True,
+            allowed_exts={".mp3", ".wav", ".flac", ".ogg", ".m4a"},
+        )
         if dlg.exec():
-            for f in dlg.selectedFiles():
+            for f in dlg.selected_paths:
                 p = Path(f)
                 if p not in songs:
                     songs.append(p)
-                    item = QListWidgetItem(f"♫  {p.stem}")
-                    list_widget.addItem(item)
+                    list_widget.addItem(QListWidgetItem(f"♫  {p.stem}"))
             if current_idx[0] == -1 and songs:
                 now_sub.setText(f"{len(songs)} track(s) loaded — tap a song to play")
 
