@@ -36,7 +36,7 @@
     "file": "apps/rechat.py"
   },
   {
-    "id": "my_calendar",
+    "id": "Calendar",
     "name": "Calendar",
     "version": "1.0",
     "category": "Utilities",
