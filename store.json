@@ -23,4 +23,16 @@
     "whats_new": "Native phone layout and dark PhoneFilePicker support.",
     "file": "apps/muse.py"
 }
+  {
+    "id": "rechat",
+    "name": "RE:CHAT",
+    "version": "1.0",
+    "category": "Communication",
+    "size": "7 KB",
+    "author": "KGrepulsor0",
+    "icon": "notes",
+    "description": "RE:ARA communication space with chat search and mobile-friendly 480x800 layout.",
+    "whats_new": "Initial release with mobile sidebar and fixed CSS reset.",
+    "file": "apps/rechat.py"
+  }
 ]
