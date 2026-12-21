@@ -97,7 +97,7 @@
   },
   {
     "id": "my_maps",
-    "name": "RPK-Maps",
+    "name": "Maps",
     "version": "1.0",
     "category": "Utilities",
     "size": "16 KB",
@@ -118,5 +118,17 @@
     "description": "Weather app for GridOS.",
     "whats_new": "Latest release.",
     "file": "apps/weather_forecast.py"
+  },
+  {
+    "id": "youtube",
+    "name": "YouTube",
+    "version": "1.0",
+    "category": "Media",
+    "size": "3 KB",
+    "author": "GridOS",
+    "icon": "browser",
+    "description": "Mobile-optimized YouTube player with persistent login and touch navigation.",
+    "whats_new": "Latest release.",
+    "file": "apps/youtube-web-based.py"
   }
 ]
