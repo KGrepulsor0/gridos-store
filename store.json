@@ -34,5 +34,17 @@
     "description": "RE:ARA communication space with chat search and mobile-friendly 480x800 layout.",
     "whats_new": "Initial release with mobile sidebar and fixed CSS reset.",
     "file": "apps/rechat.py"
+  },
+  {
+    "id": "my_calendar",
+    "name": "Calendar",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "4 KB",
+    "author": "KGrepulsor0",
+    "icon": "notes",
+    "description": "Clean native GridOS calendar with month navigation and day difference calculator.",
+    "whats_new": "Initial release with Today jump and interactive day grid.",
+    "file": "apps/my_calendar.py"
   }
 ]
