@@ -6,12 +6,12 @@ APP_META = {
     "id": "reai",
     "name": "RE:AI",
     "sub": "RE:ARA Assistant",
-    "version": "1.1",
+    "version": "1.2",
     "category": "Productivity",
     "author": "RE:ARA",
     "icon": "notes",
     "order": 17,
-    "description": "RE:AI Assistant for Project RE:ARA powered by the Gemini API.",
+    "description": "RE:AI Assistant for Project RE:ARA powered by the Gemini API with automatic model fallback.",
 }
 
 HTML_CODE = r"""<!DOCTYPE html>
@@ -382,7 +382,7 @@ body {
 
         <div class="sidebar-bottom">
             RE:ARA ECOSYSTEM<br>
-            Version 1.1.0<br>
+            Version 1.2.0<br>
             THINK. CREATE. CONNECT.
         </div>
 
@@ -476,7 +476,7 @@ body {
 </div>
 
 <script>
-const MODEL = "gemini-4-hydrogen";
+const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 
 // CHAT STORAGE
 let messages = [];
@@ -544,44 +544,56 @@ function displayMessages() {
     area.scrollTop = area.scrollHeight;
 }
 
-// CALL GEMINI INTERACTIONS API
+// CALL GEMINI INTERACTIONS API WITH AUTO-FALLBACK
 async function getResponse(question) {
     const apiKey = getApiKey();
     if (!apiKey) {
         return "Tap '✦ SET API KEY' in the top right and paste your Gemini API key from aistudio.google.com/api-keys.";
     }
 
-    try {
-        const res = await fetch(
-            "https://generativelanguage.googleapis.com/v1beta/interactions",
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": apiKey
-                },
-                body: JSON.stringify({
-                    model: MODEL,
-                    input: `You are RE:AI, a concise, helpful assistant inside GridOS for Project RE:ARA.\n\nUser: ${question}`
-                })
+    let lastError = "";
+
+    for (const model of MODELS) {
+        try {
+            const res = await fetch(
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": apiKey
+                    },
+                    body: JSON.stringify({
+                        model: model,
+                        input: `You are RE:AI, a concise, helpful assistant inside GridOS for Project RE:ARA.\n\nUser: ${question}`
+                    })
+                }
+            );
+
+            const data = await res.json();
+
+            if (res.status === 503) {
+                lastError = `${model} is busy (503)`;
+                continue;
             }
-        );
 
-        const data = await res.json();
-        if (!res.ok) {
-            return `API Error (${res.status}): ${data.error?.message || res.statusText}`;
+            if (!res.ok) {
+                return `API Error (${res.status}): ${data.error?.message || res.statusText}`;
+            }
+
+            const text =
+                data.output_text ||
+                data.outputs?.[data.outputs.length - 1]?.text ||
+                data.output?.[0]?.content?.[0]?.text ||
+                data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+            return text || JSON.stringify(data, null, 2);
+        } catch (error) {
+            return `Connection error: ${error.message}`;
         }
-
-        const text =
-            data.output_text ||
-            data.outputs?.[data.outputs.length - 1]?.text ||
-            data.output?.[0]?.content?.[0]?.text ||
-            data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-        return text || JSON.stringify(data, null, 2);
-    } catch (error) {
-        return `Connection error: ${error.message}`;
     }
+
+    return `All models are temporarily busy (${lastError}). Please try again in a moment.`;
 }
 
 // SEND MESSAGE
