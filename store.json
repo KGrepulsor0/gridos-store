@@ -4,7 +4,7 @@
     "name": "Calculator",
     "version": "1.1",
     "category": "Utilities",
-    "size": "4 KB",
+    "size": "5 KB",
     "author": "repulsor0",
     "icon": "calculator",
     "description": "Fast native GridOS calculator with fluid button animations, sized cleanly for the 480x800 shell.",
@@ -13,27 +13,15 @@
   },
   {
     "id": "muse",
-    "name": "MUSE Music",
+    "name": "MUSE",
     "version": "1.1",
     "category": "Media",
-    "size": "10 KB",
+    "size": "6 KB",
     "author": "kspranav2012-sketch",
     "icon": "notes",
     "description": "Spotify-style local music player with playlists, liked songs, search, shuffle, and repeat.",
     "whats_new": "Native phone layout and dark PhoneFilePicker support.",
     "file": "apps/muse.py"
-  },
-  {
-    "id": "rechat",
-    "name": "RE:CHAT",
-    "version": "1.0",
-    "category": "Communication",
-    "size": "7 KB",
-    "author": "kspranav2012-sketch",
-    "icon": "notes",
-    "description": "RE:ARA communication space with chat search and mobile-friendly 480x800 layout.",
-    "whats_new": "Initial release with mobile sidebar and fixed CSS reset.",
-    "file": "apps/rechat.py"
   },
   {
     "id": "my_calendar",
@@ -46,5 +34,17 @@
     "description": "Clean native GridOS calendar with month navigation and day difference calculator.",
     "whats_new": "Initial release with Today jump and interactive day grid.",
     "file": "apps/my_calendar.py"
+  },
+  {
+    "id": "rechat",
+    "name": "RE:CHAT",
+    "version": "1.0",
+    "category": "Communication",
+    "size": "8 KB",
+    "author": "kspranav2012-sketch",
+    "icon": "notes",
+    "description": "RE:ARA communication space with chat search and mobile-friendly 480x800 layout.",
+    "whats_new": "Initial release with mobile sidebar and fixed CSS reset.",
+    "file": "apps/rechat.py"
   }
 ]
