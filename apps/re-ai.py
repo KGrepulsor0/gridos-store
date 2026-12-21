@@ -581,13 +581,20 @@ async function getResponse(question) {
                 return `API Error (${res.status}): ${data.error?.message || res.statusText}`;
             }
 
+            const modelStep = (data.steps || [])
+                .slice()
+                .reverse()
+                .find(s => s.type === "model_output");
+
             const text =
+                modelStep?.content?.find(c => c.type === "text")?.text ||
                 data.output_text ||
                 data.outputs?.[data.outputs.length - 1]?.text ||
                 data.output?.[0]?.content?.[0]?.text ||
                 data.candidates?.[0]?.content?.parts?.[0]?.text;
 
             return text || JSON.stringify(data, null, 2);
+
         } catch (error) {
             return `Connection error: ${error.message}`;
         }
