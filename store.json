@@ -24,6 +24,18 @@
     "file": "apps/circuitdash.py"
   },
   {
+    "id": "remap",
+    "name": "RE:MAP",
+    "version": "1.0",
+    "category": "Navigation",
+    "size": "10 KB",
+    "author": "RE:ARA",
+    "icon": "browser",
+    "description": "RE:ARA maps and route finder powered by OpenStreetMap, Leaflet, and OSRM.",
+    "whats_new": "Latest release.",
+    "file": "apps/maps.py"
+  },
+  {
     "id": "muse",
     "name": "MUSE",
     "version": "1.1",
