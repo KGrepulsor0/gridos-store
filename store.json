@@ -12,6 +12,18 @@
     "file": "apps/calculator.py"
   },
   {
+    "id": "circuit_dash",
+    "name": "Circuit Dash",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "7 KB",
+    "author": "Community",
+    "icon": "system",
+    "description": "Circuit Dash app for GridOS.",
+    "whats_new": "Latest release.",
+    "file": "apps/circuitdash.py"
+  },
+  {
     "id": "muse",
     "name": "MUSE",
     "version": "1.1",
