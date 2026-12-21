@@ -36,6 +36,18 @@
     "file": "apps/my_calendar.py"
   },
   {
+    "id": "my_camera",
+    "name": "Camera",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "7 KB",
+    "author": "Community",
+    "icon": "system",
+    "description": "Camera app for GridOS.",
+    "whats_new": "Latest release.",
+    "file": "apps/my_camera.py"
+  },
+  {
     "id": "rechat",
     "name": "RE:CHAT",
     "version": "1.0",
