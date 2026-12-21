@@ -6,12 +6,12 @@ APP_META = {
     "id": "reai",
     "name": "RE:AI",
     "sub": "RE:ARA Assistant",
-    "version": "1.0",
+    "version": "1.1",
     "category": "Productivity",
     "author": "RE:ARA",
     "icon": "notes",
     "order": 17,
-    "description": "RE:AI Assistant concept for Project RE:ARA with suggestion prompts and local chat history.",
+    "description": "RE:AI Assistant for Project RE:ARA powered by the Gemini API.",
 }
 
 HTML_CODE = r"""<!DOCTYPE html>
@@ -125,11 +125,17 @@ body {
 }
 
 .status {
+    background: transparent;
     color: #a78bfa;
     font-size: 12px;
     border: 1px solid #514078;
     padding: 8px 12px;
     border-radius: 20px;
+    cursor: pointer;
+}
+
+.status:hover {
+    background: #29223f;
 }
 
 /* CHAT AREA */
@@ -376,7 +382,7 @@ body {
 
         <div class="sidebar-bottom">
             RE:ARA ECOSYSTEM<br>
-            Version 1.0.0<br>
+            Version 1.1.0<br>
             THINK. CREATE. CONNECT.
         </div>
 
@@ -388,7 +394,7 @@ body {
 
         <header class="topbar">
             <h2>RE:AI Assistant</h2>
-            <div class="status">✦ DEMO MODE</div>
+            <button class="status" onclick="setApiKey()">✦ SET API KEY</button>
         </header>
 
         <section class="chat-area" id="chatArea">
@@ -460,7 +466,7 @@ body {
             </div>
 
             <div class="footer-note">
-                RE:AI DEMO • Built for Project RE:ARA
+                RE:AI • Powered by Gemini API • Built for Project RE:ARA
             </div>
 
         </div>
@@ -470,61 +476,60 @@ body {
 </div>
 
 <script>
+const MODEL = "gemini-4-hydrogen";
 
 // CHAT STORAGE
-
 let messages = [];
-
 try {
-    messages = JSON.parse(
-        localStorage.getItem("reai_messages") || "[]"
-    );
-
+    messages = JSON.parse(localStorage.getItem("reai_messages") || "[]");
     if (!Array.isArray(messages)) messages = [];
-
 } catch (error) {
     messages = [];
 }
 
-// SAVE CHAT
-
-function saveChat() {
-    localStorage.setItem(
-        "reai_messages",
-        JSON.stringify(messages)
-    );
+function getApiKey() {
+    return localStorage.getItem("reai_gemini_key") || "";
 }
 
-// ADD MESSAGE
+function setApiKey() {
+    const current = getApiKey();
+    const entered = prompt(
+        "Paste your Gemini API key from aistudio.google.com/api-keys:",
+        current
+    );
+    if (entered !== null) {
+        localStorage.setItem("reai_gemini_key", entered.trim());
+        updateStatusBadge();
+    }
+}
+
+function updateStatusBadge() {
+    const badge = document.querySelector(".status");
+    if (!badge) return;
+    badge.textContent = getApiKey() ? "✦ GEMINI ONLINE" : "✦ SET API KEY";
+}
+
+function saveChat() {
+    localStorage.setItem("reai_messages", JSON.stringify(messages));
+}
 
 function addMessage(text, type) {
-
-    messages.push({
-        text: text,
-        type: type
-    });
-
+    messages.push({ text: text, type: type });
     saveChat();
     displayMessages();
 }
 
-// DISPLAY MESSAGES
-
 function displayMessages() {
-
     const content = document.getElementById("content");
-
     content.innerHTML = "";
 
     messages.forEach(message => {
-
         const row = document.createElement("div");
         row.className = "message " + message.type;
 
         const avatar = document.createElement("div");
         avatar.className = "avatar";
-        avatar.textContent =
-            message.type === "user" ? "U" : "✦";
+        avatar.textContent = message.type === "user" ? "U" : "✦";
 
         const bubble = document.createElement("div");
         bubble.className = "bubble";
@@ -532,107 +537,82 @@ function displayMessages() {
 
         row.appendChild(avatar);
         row.appendChild(bubble);
-
         content.appendChild(row);
-
     });
 
     const area = document.getElementById("chatArea");
     area.scrollTop = area.scrollHeight;
 }
 
-// DEMO RESPONSE ENGINE
-
-function getResponse(question) {
-
-    const q = question.toLowerCase();
-
-    if (q.includes("hello") || q.includes("hi")) {
-        return "Hello! 👋 I'm RE:AI, your personal assistant in the RE:ARA ecosystem. What can I help you with today?";
+// CALL GEMINI INTERACTIONS API
+async function getResponse(question) {
+    const apiKey = getApiKey();
+    if (!apiKey) {
+        return "Tap '✦ SET API KEY' in the top right and paste your Gemini API key from aistudio.google.com/api-keys.";
     }
 
-    if (q.includes("your name") || q.includes("who are you")) {
-        return "I'm RE:AI ✦, the assistant concept created for Project RE:ARA. My purpose is to help you explore ideas, learn and create.";
-    }
+    try {
+        const res = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": apiKey
+                },
+                body: JSON.stringify({
+                    model: MODEL,
+                    input: `You are RE:AI, a concise, helpful assistant inside GridOS for Project RE:ARA.\n\nUser: ${question}`
+                })
+            }
+        );
 
-    if (q.includes("re:ara") || q.includes("modular phone")) {
-        return "Project RE:ARA is an exciting modular smartphone concept! Imagine a phone where components such as the camera, battery and other modules can be upgraded or replaced. RE:AI can become part of its software ecosystem.";
-    }
+        const data = await res.json();
+        if (!res.ok) {
+            return `API Error (${res.status}): ${data.error?.message || res.statusText}`;
+        }
 
-    if (q.includes("science")) {
-        return "Here's a cool science fact! 🌌 A day on Venus is longer than its year. Venus takes longer to rotate once on its axis than to orbit the Sun.";
-    }
+        const text =
+            data.output_text ||
+            data.outputs?.[data.outputs.length - 1]?.text ||
+            data.output?.[0]?.content?.[0]?.text ||
+            data.candidates?.[0]?.content?.parts?.[0]?.text;
 
-    if (q.includes("invent") || q.includes("idea")) {
-        return "Let's think like inventors! 💡\n\n1. A modular smart backpack.\n2. A solar-powered study desk.\n3. A smart plant-monitoring system.\n4. A modular smartphone.\n\nWhich idea should we explore?";
+        return text || JSON.stringify(data, null, 2);
+    } catch (error) {
+        return `Connection error: ${error.message}`;
     }
-
-    if (q.includes("joke")) {
-        return "Why did the computer go to the doctor?\n\nBecause it had a virus! 😂";
-    }
-
-    if (q.includes("help")) {
-        return "Of course! I'm ready to help. You can ask me about technology, science, school topics, creative ideas and Project RE:ARA.";
-    }
-
-    if (q.includes("thank")) {
-        return "You're welcome! ✦ That's what RE:AI is here for.";
-    }
-
-    if (q.includes("time")) {
-        return "You can check your device's current time using its clock app. A real-time clock integration can be added to a future RE:AI version.";
-    }
-
-    return "That's an interesting question! ✦\n\nI'm currently running in demo mode, so my responses are limited to built-in examples rather than a real AI model.\n\nA future version of RE:AI can connect to an AI service to answer a much wider range of questions.";
 }
 
 // SEND MESSAGE
-
-function sendMessage() {
-
+async function sendMessage() {
     const input = document.getElementById("userInput");
-
     const text = input.value.trim();
-
     if (!text) return;
 
     addMessage(text, "user");
-
     input.value = "";
 
-    const response = getResponse(text);
+    addMessage("Thinking…", "ai");
+    const response = await getResponse(text);
 
-    addMessage(response, "ai");
+    messages[messages.length - 1].text = response;
+    saveChat();
+    displayMessages();
 }
 
-// SUGGESTION BUTTONS
-
 function ask(question) {
-
     document.getElementById("userInput").value = question;
-
     sendMessage();
 }
 
-// ENTER KEY
-
-document.getElementById("userInput")
-.addEventListener("keydown", function(event) {
-
-    if (event.key === "Enter") {
-        sendMessage();
-    }
-
+document.getElementById("userInput").addEventListener("keydown", function(event) {
+    if (event.key === "Enter") sendMessage();
 });
 
-// NEW CHAT
-
 function newChat() {
-
     messages = [];
-
     saveChat();
-
     document.getElementById("content").innerHTML = `
         <div class="welcome">
             <div class="ai-icon">✦</div>
@@ -642,41 +622,30 @@ function newChat() {
         </div>
 
         <div class="suggestions">
-
-            <button class="suggestion"
-            onclick="ask('Give me creative invention ideas')">
+            <button class="suggestion" onclick="ask('Give me creative invention ideas')">
                 <strong>✧ Explore ideas</strong>
                 <small>Discover something new</small>
             </button>
-
-            <button class="suggestion"
-            onclick="ask('Teach me something interesting')">
+            <button class="suggestion" onclick="ask('Teach me something interesting')">
                 <strong>◈ Learn something</strong>
                 <small>Expand your knowledge</small>
             </button>
-
-            <button class="suggestion"
-            onclick="ask('Help me with Project RE:ARA')">
+            <button class="suggestion" onclick="ask('Help me with Project RE:ARA')">
                 <strong>⌘ RE:ARA projects</strong>
                 <small>Build and invent</small>
             </button>
-
-            <button class="suggestion"
-            onclick="ask('Tell me a fun science fact')">
+            <button class="suggestion" onclick="ask('Tell me a fun science fact')">
                 <strong>✦ Science facts</strong>
                 <small>Discover the universe</small>
             </button>
-
         </div>
     `;
 }
 
-// LOAD PREVIOUS CHAT
-
+updateStatusBadge();
 if (messages.length > 0) {
     displayMessages();
 }
-
 </script>
 
 </body>
