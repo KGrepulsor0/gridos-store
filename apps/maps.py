@@ -1,5 +1,20 @@
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtCore import QUrl
 
-<!DOCTYPE html>
+APP_META = {
+    "id": "remap",
+    "name": "RE:MAP",
+    "sub": "Maps & Routing",
+    "version": "1.0",
+    "category": "Navigation",
+    "author": "RE:ARA",
+    "icon": "browser",
+    "order": 16,
+    "description": "RE:ARA maps and route finder powered by OpenStreetMap, Leaflet, and OSRM.",
+}
+
+HTML_CODE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -465,3 +480,17 @@ map.on('click', function(event) {
 </script>
 </body>
 </html>
+"""
+
+
+def build(shell):
+    root = QWidget()
+    lay = QVBoxLayout(root)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+
+    view = QWebEngineView(root)
+    view.setHtml(HTML_CODE, QUrl("https://remap.local/"))
+    lay.addWidget(view)
+
+    return root
