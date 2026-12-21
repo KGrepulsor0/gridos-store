@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - "apps/*.py"
+      - "apps/*.html"
       - "generate_store.py"
   workflow_dispatch:
 
@@ -28,12 +29,12 @@ jobs:
 
       - name: Commit updated store.json
         run: |
-          if git diff --quiet store.json; then
+          if git diff --quiet store.json && [ -z "$(git status --porcelain apps/*.py)" ]; then
             echo "store.json is already up to date."
           else
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add store.json
-            git commit -m "chore: auto-update store.json"
+            git add apps/*.py store.json
+            git commit -m "chore: auto-update store.json and wrap html apps"
             git push
           fi
