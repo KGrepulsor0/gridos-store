@@ -2,7 +2,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QSizePolicy
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 from PyQt6.QtCore import Qt, QProcess
 from PyQt6.QtGui import QImage, QPixmap
 
@@ -51,6 +51,16 @@ class CameraView(QWidget):
             "border-radius:12px; font-size:18px; font-weight:bold;}"
             "QPushButton:disabled{background:#27272a; color:#a1a1aa;}")
         self.shutter.clicked.connect(self.take_photo)
+        mode_row = QHBoxLayout()
+        self.btn_photo = QPushButton("Photo")
+        self.btn_video = QPushButton("Video")
+        for b in (self.btn_photo, self.btn_video):
+            b.setFixedHeight(36)
+            b.setStyleSheet("background:#27272a; color:#f4f4f5; border-radius:8px; font-weight:bold;")
+            mode_row.addWidget(b)
+        self.btn_photo.clicked.connect(lambda: self.set_mode("photo"))
+        self.btn_video.clicked.connect(lambda: self.set_mode("video"))
+        lay.addLayout(mode_row)
         lay.addWidget(self.shutter)
 
         self.preview = None    # Pi camera process
@@ -58,6 +68,15 @@ class CameraView(QWidget):
         self.webcam = None
         self.frame = None      # newest picture from the camera
         self.buffer = b""
+        self.mode = "photo"
+        self.recording = False
+        self.writer = None
+
+    def set_mode(self, mode):
+        self.mode = mode
+        self.btn_photo.setStyleSheet("background:#38bdf8; color:#09090b; border-radius:8px; font-weight:bold;" if mode=="photo" else "background:#27272a; color:#f4f4f5; border-radius:8px; font-weight:bold;")
+        self.btn_video.setStyleSheet("background:#ef4444; color:white; border-radius:8px; font-weight:bold;" if mode=="video" else "background:#27272a; color:#f4f4f5; border-radius:8px; font-weight:bold;")
+        self.shutter.setText("Take photo" if mode=="photo" else ("Stop recording" if self.recording else "Record video"))
 
     # ---------- Start and stop ----------
     def start(self):
@@ -131,11 +150,39 @@ class CameraView(QWidget):
             self.status.setText("")
             self.shutter.setEnabled(True)
         self.frame = image
+        self.write_frame(image)
         self.screen.setPixmap(QPixmap.fromImage(image).scaled(
             self.screen.size(), Qt.AspectRatioMode.KeepAspectRatio))
 
+    def write_frame(self, image):
+        if not (self.recording and self.writer): return
+        import numpy as np, cv2
+        im = image.convertToFormat(QImage.Format.Format_RGB888)
+        ptr = im.bits(); ptr.setsize(im.height() * im.bytesPerLine())
+        arr = np.frombuffer(ptr, np.uint8).reshape((im.height(), im.bytesPerLine() // 3, 3))[:, :im.width(), :]
+        self.writer.write(cv2.cvtColor(arr, cv2.COLOR_RGB2BGR))
+
+    def toggle_record(self):
+        import cv2
+        if self.recording:
+            self.recording = False
+            if self.writer: self.writer.release(); self.writer = None
+            self.shutter.setText("Record video")
+            self.status.setText("Saved video to Pictures")
+            return
+        if self.frame is None: return
+        PHOTOS.mkdir(exist_ok=True)
+        path = PHOTOS / f"video_{datetime.now():%Y%m%d_%H%M%S}.mp4"
+        self.writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, (self.frame.width(), self.frame.height()))
+        self.recording = True
+        self.shutter.setText("Stop recording")
+        self.status.setText("● Recording…")
+
     # ---------- Photos ----------
     def take_photo(self):
+        if self.mode == "video":
+            self.toggle_record()
+            return
         try:
             PHOTOS.mkdir(exist_ok=True)
         except OSError:
