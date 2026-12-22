@@ -84,6 +84,18 @@
     "file": "apps/my_camera.py"
   },
   {
+    "id": "notes",
+    "name": "Notes",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "15 KB",
+    "author": "Community",
+    "icon": "notes",
+    "description": "Personal Notes",
+    "whats_new": "Latest release.",
+    "file": "apps/notes.py"
+  },
+  {
     "id": "reai",
     "name": "RE:AI",
     "version": "1.2",
