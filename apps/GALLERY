@@ -1,0 +1,310 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RE:GALLERY | RE:ARA</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#100f17;color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ height:70px;padding:0 25px;
+ display:flex;align-items:center;gap:12px;
+ background:#191622;border-bottom:1px solid #302a3d;
+}
+.logo{font-size:25px;font-weight:bold;color:#c18aff}
+.logo span{color:white}
+.top{margin-left:auto;color:#a99bbd;font-size:12px}
+.layout{display:flex;min-height:calc(100vh - 70px)}
+.sidebar{
+ width:220px;background:#191622;
+ padding:25px 15px;
+}
+.nav{
+ display:block;width:100%;text-align:left;
+ background:transparent;color:#c8bfd6;
+ border:0;padding:14px;border-radius:10px;
+ font-size:14px;cursor:pointer;margin-bottom:6px;
+}
+.nav.active,.nav:hover{background:#30233f;color:#d8b4ff}
+.content{flex:1;padding:28px;min-width:0}
+h1{margin:0;font-size:27px}
+.subtitle{color:#9d94aa;font-size:13px;margin:8px 0 25px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}
+input[type="search"]{
+ flex:1;min-width:180px;background:#211d2b;
+ border:1px solid #40364d;color:white;
+ border-radius:10px;padding:13px;outline:none;
+}
+.btn{
+ border:0;border-radius:10px;padding:12px 17px;
+ background:#ad78ef;color:#190f25;
+ font-weight:bold;cursor:pointer;
+}
+.btn.secondary{background:#30283d;color:white}
+.btn:hover{filter:brightness(1.12)}
+.grid{
+ display:grid;
+ grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
+ gap:15px;
+}
+.photo{
+ position:relative;overflow:hidden;
+ border-radius:14px;background:#24202c;
+ aspect-ratio:1/1;cursor:pointer;
+}
+.photo img{width:100%;height:100%;object-fit:cover;display:block}
+.photo:hover img{transform:scale(1.04);transition:.2s}
+.photo .actions{
+ position:absolute;top:8px;right:8px;
+ display:flex;gap:5px;
+}
+.actions button{
+ border:0;border-radius:20px;background:#17121dcc;
+ color:white;padding:7px;cursor:pointer;
+}
+.photo .name{
+ position:absolute;bottom:0;left:0;right:0;
+ padding:25px 10px 10px;
+ background:linear-gradient(transparent,#000b);
+ font-size:12px;
+}
+.empty{
+ padding:50px 15px;text-align:center;
+ color:#aaa0b5;grid-column:1/-1;
+}
+#viewer{
+ display:none;position:fixed;inset:0;
+ z-index:10;background:#08070cee;
+ align-items:center;justify-content:center;
+ padding:20px;
+}
+#viewer img{
+ max-width:90vw;max-height:80vh;
+ object-fit:contain;border-radius:10px;
+}
+.close{
+ position:absolute;top:20px;right:25px;
+ background:#342943;color:white;border:0;
+ padding:12px 16px;border-radius:10px;cursor:pointer;
+}
+.viewerInfo{
+ position:absolute;bottom:20px;color:#ddd;font-size:13px;
+}
+#fileInput{display:none}
+@media(max-width:650px){
+ .sidebar{width:65px;padding:15px 5px}
+ .nav{font-size:0;text-align:center;padding:15px 3px}
+ .nav::first-letter{font-size:19px}
+ .content{padding:18px 12px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ header{padding:0 14px}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+ <div class="logo">RE:<span>GALLERY</span></div>
+ <div class="top">YOUR MEMORIES · RE:ARA</div>
+</header>
+
+<div class="layout">
+
+<aside class="sidebar">
+ <button class="nav active" data-view="all">▦ All Photos</button>
+ <button class="nav" data-view="albums">▣ Albums</button>
+ <button class="nav" data-view="favorites">♥ Favourites</button>
+ <button class="nav" data-view="videos">▶ Videos</button>
+</aside>
+
+<main class="content">
+ <h1 id="heading">All Photos</h1>
+ <p class="subtitle">Every moment, one beautiful place.</p>
+
+ <div class="toolbar">
+  <input type="search" id="search" placeholder="Search your gallery...">
+  <button class="btn" onclick="document.getElementById('fileInput').click()">＋ Add Photos</button>
+  <input id="fileInput" type="file" accept="image/*,video/*" multiple>
+ </div>
+
+ <div class="grid" id="gallery"></div>
+</main>
+
+</div>
+
+<div id="viewer" onclick="if(event.target===this)closeViewer()">
+ <button class="close" onclick="closeViewer()">✕ Close</button>
+ <img id="largeImage" alt="Selected photo">
+ <div class="viewerInfo" id="viewerInfo"></div>
+</div>
+
+<script>
+const gallery=document.getElementById("gallery");
+const fileInput=document.getElementById("fileInput");
+const search=document.getElementById("search");
+
+let photos=[];
+let currentView="all";
+let selectedId=null;
+
+const starter=[
+ {name:"Mountain Escape",url:"https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=700",favorite:true,type:"image"},
+ {name:"Ocean Dreams",url:"https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=700",favorite:false,type:"image"},
+ {name:"Golden Sunset",url:"https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=700",favorite:true,type:"image"},
+ {name:"Starry Night",url:"https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=700",favorite:false,type:"image"},
+ {name:"Forest Journey",url:"https://images.unsplash.com/photo-1448375240586-882707db888b?w=700",favorite:false,type:"image"},
+ {name:"City Lights",url:"https://images.unsplash.com/photo-1519608487953-e999c86e7455?w=700",favorite:false,type:"image"},
+ {name:"Purple Sky",url:"https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=700",favorite:true,type:"image"},
+ {name:"Space View",url:"https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=700",favorite:false,type:"image"}
+].map((p,i)=>({...p,id:"demo"+i,album:"Memories",demo:true}));
+
+photos=starter;
+
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ })[c]);
+}
+
+function render(){
+ const term=search.value.toLowerCase();
+
+ let list=photos.filter(p=>{
+  const matches=p.name.toLowerCase().includes(term);
+  if(currentView==="favorites")return matches&&p.favorite;
+  if(currentView==="videos")return matches&&p.type==="video";
+  if(currentView==="albums")return matches&&p.album==="Memories";
+  return matches;
+ });
+
+ gallery.innerHTML="";
+
+ if(!list.length){
+  gallery.innerHTML='<div class="empty">No photos here yet.<br>Try adding some memories!</div>';
+  return;
+ }
+
+ list.forEach(p=>{
+  const card=document.createElement("div");
+  card.className="photo";
+
+  const img=document.createElement("img");
+  img.src=p.url;
+  img.alt=p.name;
+  img.loading="lazy";
+  img.onclick=()=>openViewer(p.id);
+
+  const actions=document.createElement("div");
+  actions.className="actions";
+
+  const fav=document.createElement("button");
+  fav.textContent=p.favorite?"♥":"♡";
+  fav.title="Toggle favourite";
+  fav.onclick=e=>{
+   e.stopPropagation();
+   p.favorite=!p.favorite;
+   render();
+  };
+
+  const del=document.createElement("button");
+  del.textContent="✕";
+  del.title="Delete";
+  del.onclick=e=>{
+   e.stopPropagation();
+   if(confirm("Delete "+p.name+" from this gallery?")){
+    photos=photos.filter(x=>x.id!==p.id);
+    render();
+   }
+  };
+
+  const name=document.createElement("div");
+  name.className="name";
+  name.textContent=p.name+(p.type==="video"?" · Video":"");
+
+  actions.append(fav,del);
+  card.append(img,actions,name);
+  gallery.append(card);
+ });
+}
+
+function openViewer(id){
+ const p=photos.find(x=>x.id===id);
+ if(!p)return;
+ if(p.type==="video"){
+  alert("Video preview is not included in this version.");
+  return;
+ }
+ selectedId=id;
+ document.getElementById("largeImage").src=p.url;
+ document.getElementById("viewerInfo").textContent=p.name;
+ document.getElementById("viewer").style.display="flex";
+}
+
+function closeViewer(){
+ document.getElementById("viewer").style.display="none";
+}
+
+document.addEventListener("keydown",e=>{
+ if(e.key==="Escape")closeViewer();
+});
+
+fileInput.addEventListener("change",e=>{
+ const files=Array.from(e.target.files);
+
+ files.forEach(file=>{
+  if(!file.type.startsWith("image/")&&!file.type.startsWith("video/"))return;
+
+  const url=URL.createObjectURL(file);
+
+  photos.unshift({
+   id:"local"+Date.now()+Math.random(),
+   name:file.name,
+   url,
+   favorite:false,
+   type:file.type.startsWith("video/")?"video":"image",
+   album:"Memories",
+   demo:false
+  });
+ });
+
+ currentView="all";
+ document.querySelectorAll(".nav").forEach(b=>{
+  b.classList.toggle("active",b.dataset.view==="all");
+ });
+ document.getElementById("heading").textContent="All Photos";
+ fileInput.value="";
+ render();
+});
+
+search.addEventListener("input",render);
+
+document.querySelectorAll(".nav").forEach(btn=>{
+ btn.addEventListener("click",()=>{
+  currentView=btn.dataset.view;
+  document.querySelectorAll(".nav").forEach(b=>b.classList.remove("active"));
+  btn.classList.add("active");
+
+  const titles={
+   all:"All Photos",
+   albums:"Albums",
+   favorites:"Favourites",
+   videos:"Videos"
+  };
+
+  document.getElementById("heading").textContent=titles[currentView];
+  render();
+ });
+});
+
+render();
+</script>
+
+</body>
+</html>
