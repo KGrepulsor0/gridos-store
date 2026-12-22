@@ -156,6 +156,18 @@
     "file": "apps/rpk-maps.py"
   },
   {
+    "id": "tictactoe",
+    "name": "Tic Tac Toe",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "18 KB",
+    "author": "Community",
+    "icon": "system",
+    "description": "Arcade Games",
+    "whats_new": "Latest release.",
+    "file": "apps/tic_tac_toe.py"
+  },
+  {
     "id": "my_weather",
     "name": "Weather",
     "version": "1.0",
