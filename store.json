@@ -48,6 +48,18 @@
     "file": "apps/file_manager.py"
   },
   {
+    "id": "focus",
+    "name": "Focus Timer",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "19 KB",
+    "author": "Community",
+    "icon": "system",
+    "description": "Productivity",
+    "whats_new": "Latest release.",
+    "file": "apps/focus_timer.py"
+  },
+  {
     "id": "remap",
     "name": "RE:MAP",
     "version": "1.0",
