@@ -36,6 +36,18 @@
     "file": "apps/clock.py"
   },
   {
+    "id": "files",
+    "name": "File Manager",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "26 KB",
+    "author": "Community",
+    "icon": "files",
+    "description": "Storage & Files",
+    "whats_new": "Latest release.",
+    "file": "apps/file_manager.py"
+  },
+  {
     "id": "remap",
     "name": "RE:MAP",
     "version": "1.0",
