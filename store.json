@@ -24,6 +24,18 @@
     "file": "apps/circuitdash.py"
   },
   {
+    "id": "clock",
+    "name": "Clock",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "7 KB",
+    "author": "Community",
+    "icon": "system",
+    "description": "Time & Date",
+    "whats_new": "Latest release.",
+    "file": "apps/clock.py"
+  },
+  {
     "id": "remap",
     "name": "RE:MAP",
     "version": "1.0",
