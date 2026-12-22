@@ -60,6 +60,18 @@
     "file": "apps/focus_timer.py"
   },
   {
+    "id": "gallery",
+    "name": "Gallery",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "5 KB",
+    "author": "Community",
+    "icon": "files",
+    "description": "Gallery app for GridOS.",
+    "whats_new": "Latest release.",
+    "file": "apps/gallery.py"
+  },
+  {
     "id": "remap",
     "name": "RE:MAP",
     "version": "1.0",
