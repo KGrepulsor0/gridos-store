@@ -1,12 +1,4 @@
 
-"""
-GridOS Clock App
-Save as: ~/gridos/apps/clock.py
-
-Requires: Python 3 and PyQt6
-Install: pip install PyQt6
-"""
-
 import sys
 from datetime import datetime
 
