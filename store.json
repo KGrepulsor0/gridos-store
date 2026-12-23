@@ -202,5 +202,17 @@
     "description": "Mobile-optimized YouTube player with persistent login and touch navigation.",
     "whats_new": "Latest release.",
     "file": "apps/youtube-web-based.py"
+  },
+  {
+    "id": "my_todo",
+    "name": "To-Do",
+    "version": "1.0",
+    "category": "Utilities",
+    "size": "8 KB",
+    "author": "KGrepulsor0",
+    "icon": "icons/my_todo.png",
+    "description": "A To-Do app for GridOS",
+    "whats_new": "Initial release.",
+    "file": "apps/my_todo.py"
   }
 ]
