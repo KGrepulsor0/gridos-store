@@ -1,526 +1,609 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GridOS App Builder & Store Packer</title>
-<style>
-  :root {
-    --bg: #0d0d0f;
-    --card: #141417;
-    --card2: #1c1c21;
-    --border: #2a2a32;
-    --text: #f4f4f5;
-    --muted: #a1a1aa;
-    --accent: #38bdf8;
-    --green: #22c55e;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    padding: 20px;
-    line-height: 1.45;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; }
-  header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 20px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--border);
-  }
-  header h1 { font-size: 22px; letter-spacing: 0.4px; }
-  header h1 span { color: var(--accent); }
-  header p { color: var(--muted); font-size: 13px; }
-  .grid {
-    display: grid;
-    grid-template-columns: 1.15fr 0.85fr;
-    gap: 18px;
-  }
-  @media (max-width: 860px) {
-    .grid { grid-template-columns: 1fr; }
-  }
-  .panel {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-  }
-  .panel h2 {
-    font-size: 14px;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-    color: var(--muted);
-    margin-bottom: 14px;
-  }
-  .row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-  label {
-    display: block;
-    font-size: 12px;
-    color: var(--muted);
-    margin-bottom: 5px;
-  }
-  input[type="text"], input[type="number"], select, textarea {
-    width: 100%;
-    background: var(--card2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 8px;
-    padding: 9px 11px;
-    font-size: 13px;
-    outline: none;
-  }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-  textarea {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    resize: vertical;
-  }
-  .toggles {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 16px;
-    margin: 10px 0 14px;
-    font-size: 13px;
-    color: var(--text);
-  }
-  .toggles label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    margin: 0;
-    cursor: pointer;
-    color: var(--text);
-  }
-  .mode-tabs {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 14px;
-  }
-  .tab {
-    flex: 1;
-    padding: 9px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--card2);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .tab.active {
-    background: var(--accent);
-    color: #09090b;
-    border-color: var(--accent);
-  }
-  .btn-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 12px;
-  }
-  button.btn {
-    padding: 10px 14px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    background: var(--card2);
-    color: var(--text);
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  button.btn:hover { border-color: var(--accent); }
-  button.btn.primary {
-    background: var(--accent);
-    color: #09090b;
-    border-color: var(--accent);
-  }
-  button.btn.green {
-    background: var(--green);
-    color: #052e16;
-    border-color: var(--green);
-  }
-  .preview-shell {
-    background: #000;
-    border: 2px solid #2e2e36;
-    border-radius: 22px;
-    padding: 10px;
-    margin-bottom: 14px;
-  }
-  .preview-bar {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-    color: #a1a1aa;
-    padding: 0 6px 8px;
-  }
-  iframe {
-    width: 100%;
-    height: 300px;
-    border: none;
-    border-radius: 12px;
-    background: #09090b;
-  }
-  pre {
-    background: #09090b;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 11px;
-    font-size: 12px;
-    overflow-x: auto;
-    color: #e4e4e7;
-    max-height: 220px;
-  }
-  .status {
-    font-size: 12px;
-    color: var(--green);
-    margin-top: 8px;
-    min-height: 18px;
-  }
-  .hidden { display: none; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GridOS App Builder</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #18181b;
+      --surface-2: #202024;
+      --border: #2e2e33;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #7c3aed;
+      --accent-hover: #6d28d9;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(9, 9, 11, 0.9);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      letter-spacing: 0.04em;
+    }
+    header span {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(320px, 1.15fr) minmax(300px, 0.85fr);
+      gap: 20px;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 560px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input[type="text"], input[type="url"], select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+    textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      min-height: 180px;
+      resize: vertical;
+    }
+    .field { margin-bottom: 10px; }
+    .icon-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    #iconCanvas {
+      width: 84px;
+      height: 84px;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .color-row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    input[type="color"] {
+      width: 42px;
+      height: 36px;
+      padding: 2px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .tab {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .tab.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .toggles {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin: 10px 0;
+      font-size: 0.85rem;
+    }
+    .toggles label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      margin: 0;
+      cursor: pointer;
+    }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    button.btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn:hover { background: var(--accent-hover); }
+    button.btn.secondary {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .phone-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .phone-frame {
+      width: 300px;
+      height: 500px;
+      border: 8px solid #27272a;
+      border-radius: 28px;
+      background: #000;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .phone-bar {
+      height: 26px;
+      background: #09090b;
+      border-bottom: 1px solid #27272a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 11px;
+      color: #d4d4d8;
+      font-family: ui-monospace, monospace;
+    }
+    #previewFrame {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #100f17;
+    }
+    .json-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow: auto;
+      margin-top: 8px;
+    }
+    .status {
+      font-size: 0.8rem;
+      color: var(--ok);
+      margin-left: 6px;
+    }
+  </style>
 </head>
 <body>
-<div class="wrap">
   <header>
     <div>
-      <h1><span>GRIDOS</span> App Builder</h1>
-      <p>Pack any HTML/JS app or mobile web URL into a native GridOS Store app + <code>store.json</code> entry.</p>
+      <h1>GRIDOS APP BUILDER</h1>
+      <span>Build, icon-ify, preview &amp; package apps for KGrepulsor0/gridos-store</span>
     </div>
-    <div>
-      <button class="btn" onclick="loadSample()">Load Sample</button>
-    </div>
+    <a href="index.html" style="color:#a1a1aa;text-decoration:none;font-size:0.85rem;">← Back to Store</a>
   </header>
 
-  <div class="grid">
-    <!-- Left: Config + Source -->
-    <div class="panel">
-      <h2>1. App Metadata (store.json &amp; APP_META)</h2>
-
-      <div class="row">
-        <div>
-          <label>App Name</label>
-          <input type="text" id="name" value="MUSE Music" oninput="updateAll()">
+  <main class="layout">
+    <div>
+      <section class="card">
+        <h2>1. App Metadata</h2>
+        <div class="grid-2">
+          <div class="field">
+            <label for="appName">App Name</label>
+            <input id="appName" type="text" value="My App" />
+          </div>
+          <div class="field">
+            <label for="appId">App ID (lowercase, no spaces)</label>
+            <input id="appId" type="text" value="my_app" />
+          </div>
+          <div class="field">
+            <label for="appVersion">Version</label>
+            <input id="appVersion" type="text" value="1.0" />
+          </div>
+          <div class="field">
+            <label for="appCategory">Category</label>
+            <select id="appCategory">
+              <option value="Utilities">Utilities</option>
+              <option value="Media">Media</option>
+              <option value="Tools">Tools</option>
+              <option value="Games">Games</option>
+              <option value="Social">Social</option>
+              <option value="Productivity">Productivity</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="appAuthor">Author (GitHub username)</label>
+            <input id="appAuthor" type="text" value="KGrepulsor0" />
+          </div>
+          <div class="field">
+            <label for="appOrder">Launcher Order</label>
+            <input id="appOrder" type="text" value="20" />
+          </div>
         </div>
-        <div>
-          <label>App ID (lowercase, no spaces)</label>
-          <input type="text" id="appId" value="muse" oninput="updateAll()">
+        <div class="field">
+          <label for="appDesc">Description</label>
+          <input id="appDesc" type="text" value="A custom GridOS app." />
         </div>
-      </div>
-
-      <div class="row">
-        <div>
-          <label>Version</label>
-          <input type="text" id="version" value="1.0" oninput="updateAll()">
+        <div class="field">
+          <label for="appWhatsNew">What's New</label>
+          <input id="appWhatsNew" type="text" value="Initial release." />
         </div>
-        <div>
-          <label>Category</label>
-          <select id="category" onchange="updateAll()">
-            <option value="Media">Media</option>
-            <option value="Utilities">Utilities</option>
-            <option value="Productivity">Productivity</option>
-            <option value="System">System</option>
-            <option value="Social">Social</option>
-            <option value="Games">Games</option>
-          </select>
+      </section>
+
+      <section class="card">
+        <h2>2. Icon Generator / Uploader (256×256 PNG)</h2>
+        <div class="icon-row">
+          <canvas id="iconCanvas" width="256" height="256"></canvas>
+          <div style="flex:1;min-width:200px;">
+            <div class="color-row field">
+              <div>
+                <label for="iconBg">BG Color</label>
+                <input id="iconBg" type="color" value="#7c3aed" />
+              </div>
+              <div>
+                <label for="iconFg">Text Color</label>
+                <input id="iconFg" type="color" value="#ffffff" />
+              </div>
+              <div style="flex:1;min-width:80px;">
+                <label for="iconText">Monogram</label>
+                <input id="iconText" type="text" maxlength="2" value="M" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="iconUpload">Or upload custom PNG/JPG</label>
+              <input id="iconUpload" type="file" accept="image/*" style="font-size:0.8rem;color:var(--muted);" />
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="row">
-        <div>
-          <label>Author (GitHub Username)</label>
-          <input type="text" id="author" value="KGrepulsor0" oninput="updateAll()">
+      <section class="card">
+        <h2>3. App Code</h2>
+        <div class="tabs">
+          <button class="tab active" data-mode="html">HTML / CSS / JS</button>
+          <button class="tab" data-mode="url">Mobile Web URL</button>
+          <button class="tab" data-mode="python">Raw Python (.py)</button>
         </div>
-        <div>
-          <label>Home Screen Icon</label>
-          <select id="icon" onchange="updateAll()">
-            <option value="notes">notes</option>
-            <option value="browser">browser</option>
-            <option value="calculator">calculator</option>
-            <option value="terminal">terminal</option>
-            <option value="files">files</option>
-            <option value="system">system</option>
-            <option value="settings">settings</option>
-            <option value="store">store</option>
-          </select>
-        </div>
-      </div>
 
-      <div class="row">
-        <div>
-          <label>Subtitle (on Home/Store)</label>
-          <input type="text" id="sub" value="Music Player" oninput="updateAll()">
-        </div>
-        <div>
-          <label>Sort Order</label>
-          <input type="number" id="order" value="12" oninput="updateAll()">
-        </div>
-      </div>
-
-      <div style="margin-bottom:12px;">
-        <label>Description</label>
-        <input type="text" id="description" value="Spotify-style local music player with playlists, liked songs, search, shuffle, and repeat." oninput="updateAll()">
-      </div>
-
-      <div style="margin-bottom:16px;">
-        <label>What's New</label>
-        <input type="text" id="whatsNew" value="Initial release built for the 480x800 GridOS shell." oninput="updateAll()">
-      </div>
-
-      <h2>2. App Source</h2>
-      <div class="mode-tabs">
-        <button class="tab active" id="tabHtml" onclick="setMode('html')">HTML / JS Code (like .ks)</button>
-        <button class="tab" id="tabUrl" onclick="setMode('url')">Mobile Web URL</button>
-      </div>
-
-      <div id="htmlSection">
-        <div style="margin-bottom:8px; display:flex; gap:10px; align-items:center;">
-          <input type="file" id="fileUpload" accept=".html,.htm,.ks,.txt" onchange="readUploadedFile(this.files[0])">
-        </div>
-        <textarea id="htmlCode" rows="10" placeholder="Paste your HTML/CSS/JS app code here..." oninput="updateAll()"></textarea>
-      </div>
-
-      <div id="urlSection" class="hidden">
-        <label>Target URL</label>
-        <input type="text" id="targetUrl" value="https://m.youtube.com" oninput="updateAll()">
-      </div>
-
-      <div class="toggles">
-        <label><input type="checkbox" id="optLocalFiles" checked onchange="updateAll()"> Allow local file access</label>
-        <label><input type="checkbox" id="optMobileUa" checked onchange="updateAll()"> Spoof mobile User-Agent</label>
-        <label><input type="checkbox" id="optAutoFix" checked onchange="updateAll()"> Add 480px viewport meta if missing</label>
-      </div>
-    </div>
-
-    <!-- Right: Preview & Output -->
-    <div class="panel">
-      <h2>Live Preview</h2>
-      <div class="preview-shell">
-        <div class="preview-bar">
-          <span id="prevTitle">MUSE Music</span>
-          <span>480 × 800</span>
-        </div>
-        <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
-      </div>
-
-      <h2>3. Generated store.json Entry</h2>
-      <pre id="jsonOut"></pre>
-      <div class="btn-row">
-        <button class="btn primary" onclick="copyText('jsonOut', 'store.json entry copied!')">Copy store.json Entry</button>
-        <button class="btn green" onclick="downloadPy()">Download apps/<span id="dlName">muse</span>.py</button>
-        <button class="btn" onclick="copyPy()">Copy Python Code</button>
-      </div>
-      <div class="status" id="status"></div>
-    </div>
-  </div>
-</div>
-
-<script>
-let mode = "html";
-
-function setMode(m) {
-  mode = m;
-  document.getElementById("tabHtml").classList.toggle("active", m === "html");
-  document.getElementById("tabUrl").classList.toggle("active", m === "url");
-  document.getElementById("htmlSection").classList.toggle("hidden", m !== "html");
-  document.getElementById("urlSection").classList.toggle("hidden", m !== "url");
-  updateAll();
-}
-
-function readUploadedFile(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    document.getElementById("htmlCode").value = e.target.result;
-    const base = file.name.replace(/\.[^/.]+$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "");
-    if (base) {
-      document.getElementById("appId").value = base;
-    }
-    updateAll();
-  };
-  reader.readAsText(file);
-}
-
-function loadSample() {
-  setMode("html");
-  document.getElementById("htmlCode").value =
-`<!DOCTYPE html>
+        <div id="modeHtml">
+          <div class="field">
+            <label for="htmlUpload">Optional: load .html / .ks file</label>
+            <input id="htmlUpload" type="file" accept=".html,.htm,.ks,.txt" style="font-size:0.8rem;color:var(--muted);" />
+          </div>
+          <textarea id="htmlCode"><!DOCTYPE html>
 <html>
 <head>
-<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  body { background:#0d0d0f; color:#fff; font-family:sans-serif; display:grid; place-items:center; height:100vh; margin:0; }
-  .card { background:#18181b; padding:24px; border-radius:16px; text-align:center; border:1px solid #27272a; }
-  button { background:#38bdf8; color:#09090b; border:none; padding:10px 18px; border-radius:10px; font-weight:bold; margin-top:12px; }
+  body { margin:0; padding:24px; background:#09090b; color:#f4f4f5; font-family:sans-serif; text-align:center; }
+  button { margin-top:16px; padding:12px 20px; border:none; border-radius:10px; background:#7c3aed; color:#fff; font-size:16px; }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h2>Hello GridOS</h2>
-    <p>Built with GridOS App Builder</p>
-    <button onclick="this.textContent='Running!'">Tap Me</button>
-  </div>
+  <h2>Hello GridOS</h2>
+  <p>Edit this HTML to see your live 480×800 preview.</p>
+  <button onclick="this.textContent='Tapped!'">Tap Me</button>
 </body>
-</html>`;
-  updateAll();
-}
+</html></textarea>
+        </div>
 
-function getCleanId() {
-  return (document.getElementById("appId").value || "my_app")
-    .trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
-}
+        <div id="modeUrl" style="display:none;">
+          <div class="field">
+            <label for="webUrl">Target URL</label>
+            <input id="webUrl" type="url" value="https://m.youtube.com" />
+          </div>
+        </div>
 
-function buildPythonCode() {
-  const id = getCleanId();
-  const name = document.getElementById("name").value.trim() || "My App";
-  const sub = document.getElementById("sub").value.trim() || "GridOS App";
-  const icon = document.getElementById("icon").value;
-  const order = parseInt(document.getElementById("order").value, 10) || 10;
-  const allowLocal = document.getElementById("optLocalFiles").checked;
-  const mobileUa = document.getElementById("optMobileUa").checked;
-  const autoFix = document.getElementById("optAutoFix").checked;
+        <div id="modePython" style="display:none;">
+          <textarea id="pyCode">from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-  let html = document.getElementById("htmlCode").value;
-  if (autoFix && html && !html.includes("viewport")) {
-    html = html.replace(
-      "<head>",
-      '<head>\n<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-    );
-  }
-  const safeHtml = html.replace(/"""/g, '\\"\\"\\"');
-  const url = document.getElementById("targetUrl").value.trim() || "https://example.com";
-
-  const uaBlock = mobileUa ? `
-MOBILE_UA = (
-    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
-)` : "";
-
-  const uaApply = mobileUa ? `    QWebEngineProfile.defaultProfile().setHttpUserAgent(MOBILE_UA)\n` : "";
-  const localApply = allowLocal ? `    view.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)\n` : "";
-
-  if (mode === "url") {
-    return `from PyQt6.QtWidgets import QVBoxLayout, QWidget
-from PyQt6.QtCore import QUrl
-from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
-
-APP_META = {
-    "id": "${id}",
-    "name": "${name.replace(/"/g, '\\"')}",
-    "sub": "${sub.replace(/"/g, '\\"')}",
-    "icon": "${icon}",
-    "order": ${order},
-}
-${uaBlock}
+APP_META = {"id": "my_app", "name": "My App", "icon": "icons/my_app.png", "order": 20}
 
 def build(shell):
-    root = QWidget()
-    root.setStyleSheet("background:#090909;")
-    lay = QVBoxLayout(root)
-    lay.setContentsMargins(0, 0, 0, 0)
+    w = QWidget()
+    w.setStyleSheet("background:#09090b; color:#f4f4f5;")
+    lay = QVBoxLayout(w)
+    lay.addWidget(QLabel("Hello from raw PyQt6!"))
+    return w
+</textarea>
+        </div>
 
-    view = QWebEngineView(root)
-${uaApply}${localApply}    view.load(QUrl("${url}"))
-    lay.addWidget(view)
-    return root
-`;
-  }
+        <div class="toggles">
+          <label><input id="optMobileUA" type="checkbox" checked /> Mobile User-Agent</label>
+          <label><input id="optLocalFiles" type="checkbox" /> Local File Access</label>
+        </div>
 
-  return `from PyQt6.QtWidgets import QVBoxLayout, QWidget
+        <div class="btn-row">
+          <button class="btn" id="btnDownloadPy">Download apps/&lt;id&gt;.py</button>
+          <button class="btn secondary" id="btnDownloadPng">Download icons/&lt;id&gt;.png</button>
+          <button class="btn secondary" id="btnCopyJson">Copy store.json Entry</button>
+          <span class="status" id="statusMsg"></span>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <section class="card phone-wrap">
+        <h2 style="align-self:flex-start;">480×800 Live Preview</h2>
+        <div class="phone-frame">
+          <div class="phone-bar">
+            <span>10:32</span>
+            <span id="previewTitle">MY APP</span>
+          </div>
+          <iframe id="previewFrame" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Generated store.json Entry</h2>
+        <div class="json-box" id="jsonPreview"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let mode = "html";
+    let uploadedIconImg = null;
+
+    const canvas = $("iconCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function sanitizeId(v) {
+      return v.toLowerCase().trim().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "my_app";
+    }
+
+    function drawIcon() {
+      ctx.clearRect(0, 0, 256, 256);
+      const r = 56;
+      ctx.beginPath();
+      ctx.roundRect(12, 12, 232, 232, r);
+      ctx.closePath();
+
+      if (uploadedIconImg) {
+        ctx.save();
+        ctx.clip();
+        ctx.drawImage(uploadedIconImg, 12, 12, 232, 232);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = $("iconBg").value;
+        ctx.fill();
+        ctx.fillStyle = $("iconFg").value;
+        ctx.font = "bold 118px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const ch = ($("iconText").value.trim() || $("appName").value.trim().slice(0, 1) || "G").toUpperCase();
+        ctx.fillText(ch, 128, 134);
+      }
+    }
+
+    function generatePython() {
+      const id = sanitizeId($("appId").value);
+      const name = $("appName").value.trim() || "My App";
+      const order = parseInt($("appOrder").value, 10) || 20;
+      const mobileUA = $("optMobileUA").checked;
+      const localFiles = $("optLocalFiles").checked;
+
+      if (mode === "python") {
+        return $("pyCode").value;
+      }
+
+      const escapedHtml = JSON.stringify($("htmlCode").value);
+      const urlVal = JSON.stringify($("webUrl").value.trim() || "https://example.com");
+
+      const loadLine = mode === "url"
+        ? `    view.setUrl(QUrl(${urlVal}))`
+        : `    view.setHtml(${escapedHtml})`;
+
+      const uaBlock = mobileUA
+        ? `    view.page().profile().setHttpUserAgent("Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")\n`
+        : "";
+
+      const localBlock = localFiles
+        ? `    settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)\n    settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)\n`
+        : "";
+
+      return `from PyQt6.QtCore import QUrl
+from PyQt6.QtWebEngineCore import QWebEngineSettings
 from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 APP_META = {
-    "id": "${id}",
-    "name": "${name.replace(/"/g, '\\"')}",
-    "sub": "${sub.replace(/"/g, '\\"')}",
-    "icon": "${icon}",
+    "id": ${JSON.stringify(id)},
+    "name": ${JSON.stringify(name)},
+    "icon": "icons/${id}.png",
     "order": ${order},
 }
-${uaBlock}
-
-HTML_CONTENT = r"""${safeHtml}"""
 
 def build(shell):
-    root = QWidget()
-    root.setStyleSheet("background:#090909;")
-    lay = QVBoxLayout(root)
+    w = QWidget()
+    w.setStyleSheet("background:#09090b; color:#f4f4f5;")
+    lay = QVBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
 
-    view = QWebEngineView(root)
-${uaApply}${localApply}    view.setHtml(HTML_CONTENT)
+    if hasattr(shell, "_app_header"):
+        lay.addLayout(shell._app_header(APP_META["name"]))
+
+    view = QWebEngineView()
+    settings = view.settings()
+    settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
+${localBlock}${uaBlock}${loadLine}
     lay.addWidget(view)
-    return root
+    return w
 `;
-}
+    }
 
-function updateAll() {
-  const id = getCleanId();
-  const pyCode = buildPythonCode();
-  const kb = Math.max(1, Math.round(pyCode.length / 1024)) + " KB";
+    function updateAll() {
+      const id = sanitizeId($("appId").value);
+      const name = $("appName").value.trim() || "My App";
+      $("previewTitle").textContent = name.toUpperCase();
+      drawIcon();
 
-  document.getElementById("dlName").textContent = id;
-  document.getElementById("prevTitle").textContent = document.getElementById("name").value || "Preview";
+      const py = generatePython();
+      const sizeKb = Math.max(1, Math.round(new Blob([py]).size / 1024));
 
-  const entry = {
-    id,
-    name: document.getElementById("name").value.trim() || "My App",
-    version: document.getElementById("version").value.trim() || "1.0",
-    category: document.getElementById("category").value,
-    size: kb,
-    author: document.getElementById("author").value.trim() || "KGrepulsor0",
-    icon: document.getElementById("icon").value,
-    description: document.getElementById("description").value.trim(),
-    whats_new: document.getElementById("whatsNew").value.trim(),
-    file: `apps/${id}.py`
-  };
-  document.getElementById("jsonOut").textContent = JSON.stringify(entry, null, 2);
+      const entry = {
+        id,
+        name,
+        version: $("appVersion").value.trim() || "1.0",
+        category: $("appCategory").value,
+        size: `${sizeKb} KB`,
+        author: $("appAuthor").value.trim() || "KGrepulsor0",
+        icon: `icons/${id}.png`,
+        description: $("appDesc").value.trim(),
+        whats_new: $("appWhatsNew").value.trim(),
+        file: `apps/${id}.py`
+      };
+      $("jsonPreview").textContent = JSON.stringify(entry, null, 2);
 
-  const frame = document.getElementById("previewFrame");
-  if (mode === "html") {
-    frame.srcdoc = document.getElementById("htmlCode").value || "<p style='color:#aaa;font-family:sans-serif;padding:16px'>Upload a .html / .ks file or paste code to preview.</p>";
-  } else {
-    frame.srcdoc = `<p style='color:#aaa;font-family:sans-serif;padding:16px'>Web wrapper URL:<br><b style='color:#38bdf8'>${document.getElementById("targetUrl").value}</b></p>`;
-  }
-}
+      const frame = $("previewFrame");
+      if (mode === "html") {
+        frame.removeAttribute("src");
+        frame.srcdoc = $("htmlCode").value;
+      } else if (mode === "url") {
+        frame.removeAttribute("srcdoc");
+        frame.src = $("webUrl").value.trim() || "about:blank";
+      } else {
+        frame.removeAttribute("src");
+        frame.srcdoc = `<body style="margin:0;padding:24px;background:#09090b;color:#a1a1aa;font-family:monospace;"><h3>${name}</h3><p>Raw Python mode: download <b>apps/${id}.py</b> to test on GridOS.</p></body>`;
+      }
+    }
 
-function flash(msg) {
-  const el = document.getElementById("status");
-  el.textContent = msg;
-  setTimeout(() => { el.textContent = ""; }, 2500);
-}
+    function flash(msg) {
+      $("statusMsg").textContent = msg;
+      setTimeout(() => $("statusMsg").textContent = "", 2500);
+    }
 
-function copyText(id, msg) {
-  navigator.clipboard.writeText(document.getElementById(id).textContent);
-  flash(msg);
-}
+    function downloadBlob(blob, filename) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
 
-function copyPy() {
-  navigator.clipboard.writeText(buildPythonCode());
-  flash("Python app code copied!");
-}
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        mode = btn.dataset.mode;
+        $("modeHtml").style.display = mode === "html" ? "block" : "none";
+        $("modeUrl").style.display = mode === "url" ? "block" : "none";
+        $("modePython").style.display = mode === "python" ? "block" : "none";
+        updateAll();
+      });
+    });
 
-function downloadPy() {
-  const id = getCleanId();
-  const blob = new Blob([buildPythonCode()], { type: "text/x-python" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${id}.py`;
-  a.click();
-  flash(`Downloaded ${id}.py — upload it to apps/${id}.py in GitHub!`);
-}
+    $("iconUpload").addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => { uploadedIconImg = img; updateAll(); };
+      img.src = URL.createObjectURL(file);
+    });
 
-loadSample();
-</script>
+    $("htmlUpload").addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { $("htmlCode").value = reader.result; updateAll(); };
+      reader.readAsText(file);
+    });
+
+    $("btnDownloadPy").addEventListener("click", () => {
+      const id = sanitizeId($("appId").value);
+      downloadBlob(new Blob([generatePython()], { type: "text/x-python" }), `${id}.py`);
+      flash(`Downloaded ${id}.py`);
+    });
+
+    $("btnDownloadPng").addEventListener("click", () => {
+      const id = sanitizeId($("appId").value);
+      canvas.toBlob(blob => {
+        downloadBlob(blob, `${id}.png`);
+        flash(`Downloaded ${id}.png`);
+      }, "image/png");
+    });
+
+    $("btnCopyJson").addEventListener("click", async () => {
+      await navigator.clipboard.writeText($("jsonPreview").textContent);
+      flash("Copied store.json entry!");
+    });
+
+    ["appName","appId","appVersion","appCategory","appAuthor","appOrder","appDesc","appWhatsNew","iconBg","iconFg","iconText","htmlCode","webUrl","pyCode","optMobileUA","optLocalFiles"].forEach(id => {
+      $(id).addEventListener("input", updateAll);
+      $(id).addEventListener("change", updateAll);
+    });
+
+    updateAll();
+  </script>
 </body>
 </html>
