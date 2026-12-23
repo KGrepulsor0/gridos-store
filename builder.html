@@ -15,6 +15,7 @@
       --accent: #7c3aed;
       --accent-hover: #6d28d9;
       --ok: #22c55e;
+      --err: #ef4444;
     }
     * { box-sizing: border-box; }
     body {
@@ -32,7 +33,7 @@
       gap: 12px;
       padding: 16px 20px;
       border-bottom: 1px solid var(--border);
-      background: rgba(9, 9, 11, 0.9);
+      background: rgba(9, 9, 11, 0.92);
       position: sticky;
       top: 0;
       z-index: 10;
@@ -85,7 +86,7 @@
       color: var(--muted);
       margin-bottom: 4px;
     }
-    input[type="text"], input[type="url"], select, textarea {
+    input[type="text"], input[type="url"], input[type="password"], select, textarea {
       width: 100%;
       background: var(--bg);
       color: var(--text);
@@ -98,7 +99,7 @@
     textarea {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 0.82rem;
-      min-height: 180px;
+      min-height: 190px;
       resize: vertical;
     }
     .field { margin-bottom: 10px; }
@@ -170,6 +171,7 @@
       display: flex;
       gap: 10px;
       flex-wrap: wrap;
+      align-items: center;
       margin-top: 12px;
     }
     button.btn {
@@ -187,6 +189,14 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
       color: var(--text);
+    }
+    button.btn.publish {
+      background: var(--ok);
+      color: #052e16;
+    }
+    button.btn.publish:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
     .phone-wrap {
       display: flex;
@@ -236,9 +246,16 @@
       margin-top: 8px;
     }
     .status {
-      font-size: 0.8rem;
+      font-size: 0.82rem;
       color: var(--ok);
-      margin-left: 6px;
+    }
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .hint a {
+      color: #c4b5fd;
     }
   </style>
 </head>
@@ -246,7 +263,7 @@
   <header>
     <div>
       <h1>GRIDOS APP BUILDER</h1>
-      <span>Build, icon-ify, preview &amp; package apps for KGrepulsor0/gridos-store</span>
+      <span>Build, icon-ify, preview &amp; publish apps straight to KGrepulsor0/gridos-store</span>
     </div>
     <a href="index.html" style="color:#a1a1aa;text-decoration:none;font-size:0.85rem;">← Back to Store</a>
   </header>
@@ -272,11 +289,11 @@
             <label for="appCategory">Category</label>
             <select id="appCategory">
               <option value="Utilities">Utilities</option>
+              <option value="Productivity">Productivity</option>
               <option value="Media">Media</option>
               <option value="Tools">Tools</option>
               <option value="Games">Games</option>
               <option value="Social">Social</option>
-              <option value="Productivity">Productivity</option>
             </select>
           </div>
           <div class="field">
@@ -321,6 +338,7 @@
               <label for="iconUpload">Or upload custom PNG/JPG</label>
               <input id="iconUpload" type="file" accept="image/*" style="font-size:0.8rem;color:var(--muted);" />
             </div>
+            <button class="btn secondary" id="btnResetIcon" type="button" style="padding:5px 10px;font-size:0.78rem;">Reset to Monogram</button>
           </div>
         </div>
       </section>
@@ -328,9 +346,9 @@
       <section class="card">
         <h2>3. App Code</h2>
         <div class="tabs">
-          <button class="tab active" data-mode="html">HTML / CSS / JS</button>
-          <button class="tab" data-mode="url">Mobile Web URL</button>
-          <button class="tab" data-mode="python">Raw Python (.py)</button>
+          <button class="tab active" type="button" data-mode="html">HTML / CSS / JS</button>
+          <button class="tab" type="button" data-mode="url">Mobile Web URL</button>
+          <button class="tab" type="button" data-mode="python">Raw Python (.py)</button>
         </div>
 
         <div id="modeHtml">
@@ -382,10 +400,37 @@ def build(shell):
         </div>
 
         <div class="btn-row">
-          <button class="btn" id="btnDownloadPy">Download apps/&lt;id&gt;.py</button>
-          <button class="btn secondary" id="btnDownloadPng">Download icons/&lt;id&gt;.png</button>
-          <button class="btn secondary" id="btnCopyJson">Copy store.json Entry</button>
+          <button class="btn secondary" id="btnDownloadPy" type="button">Download .py</button>
+          <button class="btn secondary" id="btnDownloadPng" type="button">Download .png</button>
+          <button class="btn secondary" id="btnCopyJson" type="button">Copy store.json</button>
           <span class="status" id="statusMsg"></span>
+        </div>
+      </section>
+
+      <section class="card" style="background:#121216;">
+        <h2>4. One-Click Publish to GitHub</h2>
+        <div class="grid-2">
+          <div class="field">
+            <label for="ghRepo">Repo (owner/name)</label>
+            <input id="ghRepo" type="text" value="KGrepulsor0/gridos-store" />
+          </div>
+          <div class="field">
+            <label for="ghBranch">Branch</label>
+            <input id="ghBranch" type="text" value="main" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="ghToken">GitHub Personal Access Token (saved only in your browser)</label>
+          <input id="ghToken" type="password" placeholder="github_pat_... or ghp_..." />
+        </div>
+        <div class="hint">
+          Need a token? Create a fine-grained token at
+          <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener">github.com/settings/tokens</a>
+          with <b>Contents: Read and write</b> for <b>KGrepulsor0/gridos-store</b>.
+        </div>
+        <div class="btn-row">
+          <button class="btn publish" id="btnPublish" type="button">🚀 Publish to Store</button>
+          <span class="status" id="publishStatus"></span>
         </div>
       </section>
     </div>
@@ -534,7 +579,7 @@ ${localBlock}${uaBlock}${loadLine}
         frame.src = $("webUrl").value.trim() || "about:blank";
       } else {
         frame.removeAttribute("src");
-        frame.srcdoc = `<body style="margin:0;padding:24px;background:#09090b;color:#a1a1aa;font-family:monospace;"><h3>${name}</h3><p>Raw Python mode: download <b>apps/${id}.py</b> to test on GridOS.</p></body>`;
+        frame.srcdoc = `<body style="margin:0;padding:24px;background:#09090b;color:#a1a1aa;font-family:monospace;"><h3>${name}</h3><p>Raw Python mode: publish or download <b>apps/${id}.py</b> to test on GridOS.</p></body>`;
       }
     }
 
@@ -571,6 +616,12 @@ ${localBlock}${uaBlock}${loadLine}
       img.src = URL.createObjectURL(file);
     });
 
+    $("btnResetIcon").addEventListener("click", () => {
+      uploadedIconImg = null;
+      $("iconUpload").value = "";
+      updateAll();
+    });
+
     $("htmlUpload").addEventListener("change", e => {
       const file = e.target.files[0];
       if (!file) return;
@@ -596,6 +647,107 @@ ${localBlock}${uaBlock}${loadLine}
     $("btnCopyJson").addEventListener("click", async () => {
       await navigator.clipboard.writeText($("jsonPreview").textContent);
       flash("Copied store.json entry!");
+    });
+
+    // Save/load GitHub token locally (never uploaded to the repo)
+    $("ghToken").value = localStorage.getItem("gridos_gh_token") || "";
+    $("ghToken").addEventListener("input", () => {
+      localStorage.setItem("gridos_gh_token", $("ghToken").value.trim());
+    });
+
+    function toBase64Utf8(str) {
+      return btoa(unescape(encodeURIComponent(str)));
+    }
+
+    async function ghPutFile(repo, branch, token, path, contentBase64, message) {
+      const api = `https://api.github.com/repos/${repo}/contents/${path}`;
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+      };
+
+      let sha = undefined;
+      const getRes = await fetch(`${api}?ref=${encodeURIComponent(branch)}`, { headers });
+      if (getRes.ok) {
+        const data = await getRes.json();
+        sha = data.sha;
+      }
+
+      const body = { message, content: contentBase64, branch };
+      if (sha) body.sha = sha;
+
+      const putRes = await fetch(api, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!putRes.ok) {
+        const err = await putRes.json().catch(() => ({}));
+        throw new Error(`${path}: ${err.message || putRes.statusText}`);
+      }
+    }
+
+    $("btnPublish").addEventListener("click", async () => {
+      const btn = $("btnPublish");
+      const status = $("publishStatus");
+      const repo = $("ghRepo").value.trim();
+      const branch = $("ghBranch").value.trim() || "main";
+      const token = $("ghToken").value.trim();
+
+      if (!token) {
+        status.style.color = "#ef4444";
+        status.textContent = "Paste your GitHub token first.";
+        return;
+      }
+
+      const id = sanitizeId($("appId").value);
+      const name = $("appName").value.trim() || "My App";
+      const pyCode = generatePython();
+      const iconBase64 = canvas.toDataURL("image/png").split(",")[1];
+      const entry = JSON.parse($("jsonPreview").textContent);
+
+      btn.disabled = true;
+      try {
+        status.style.color = "#a1a1aa";
+        status.textContent = "Uploading icon...";
+        await ghPutFile(repo, branch, token, `icons/${id}.png`, iconBase64, `Add/update icon for ${name}`);
+
+        status.textContent = "Uploading app...";
+        await ghPutFile(repo, branch, token, `apps/${id}.py`, toBase64Utf8(pyCode), `Add/update ${name} (${id})`);
+
+        status.textContent = "Updating store.json...";
+        const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
+        let storeList = [];
+        const storeRes = await fetch(`https://api.github.com/repos/${repo}/contents/store.json?ref=${encodeURIComponent(branch)}`, { headers });
+        if (storeRes.ok) {
+          const storeData = await storeRes.json();
+          const decoded = decodeURIComponent(escape(atob(storeData.content.replace(/\n/g, ""))));
+          const parsed = JSON.parse(decoded);
+          storeList = Array.isArray(parsed) ? parsed : (parsed.apps || []);
+        }
+
+        const idx = storeList.findIndex(a => a.id === id);
+        if (idx >= 0) storeList[idx] = entry;
+        else storeList.push(entry);
+
+        await ghPutFile(
+          repo,
+          branch,
+          token,
+          "store.json",
+          toBase64Utf8(JSON.stringify(storeList, null, 2) + "\n"),
+          `Update store.json for ${name}`
+        );
+
+        status.style.color = "#22c55e";
+        status.textContent = `Published ${name}! Refresh GridOS Store.`;
+      } catch (e) {
+        status.style.color = "#ef4444";
+        status.textContent = `Error: ${e.message}`;
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     ["appName","appId","appVersion","appCategory","appAuthor","appOrder","appDesc","appWhatsNew","iconBg","iconFg","iconText","htmlCode","webUrl","pyCode","optMobileUA","optLocalFiles"].forEach(id => {
