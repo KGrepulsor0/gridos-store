@@ -1,0 +1,86 @@
+name: Update store.json
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/*.py'
+      - 'icons/*.png'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-store:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Rebuild store.json from apps/
+        run: |
+          python3 - << 'EOF'
+          import ast, json, math
+          from pathlib import Path
+
+          apps_dir = Path("apps")
+          icons_dir = Path("icons")
+          store_path = Path("store.json")
+
+          # Keep existing metadata (version, description, whats_new, etc.) if present
+          existing = {}
+          if store_path.exists():
+              try:
+                  old = json.loads(store_path.read_text(encoding="utf-8"))
+                  items = old if isinstance(old, list) else old.get("apps", [])
+                  for item in items:
+                      if isinstance(item, dict) and "id" in item:
+                          existing[item["id"]] = item
+              except Exception:
+                  pass
+
+          entries = []
+          for py_file in sorted(apps_dir.glob("*.py")):
+              text = py_file.read_text(encoding="utf-8")
+              meta = {}
+              try:
+                  tree = ast.parse(text)
+                  for node in tree.body:
+                      if isinstance(node, ast.Assign):
+                          for t in node.targets:
+                              if isinstance(t, ast.Name) and t.id == "APP_META":
+                                  meta = ast.literal_eval(node.value)
+              except Exception:
+                  pass
+
+              app_id = meta.get("id", py_file.stem)
+              prev = existing.get(app_id, {})
+              size_kb = max(1, math.ceil(py_file.stat().st_size / 1024))
+              icon_png = icons_dir / f"{app_id}.png"
+              icon = f"icons/{app_id}.png" if icon_png.exists() else meta.get("icon", prev.get("icon", "settings"))
+
+              entries.append({
+                  "id": app_id,
+                  "name": meta.get("name", prev.get("name", app_id.replace("_", " ").title())),
+                  "version": str(meta.get("version", prev.get("version", "1.0"))),
+                  "category": meta.get("category", prev.get("category", "Utilities")),
+                  "size": f"{size_kb} KB",
+                  "author": meta.get("author", prev.get("author", "KGrepulsor0")),
+                  "icon": icon,
+                  "description": meta.get("description", prev.get("description", f"{app_id.title()} app for GridOS.")),
+                  "whats_new": meta.get("whats_new", prev.get("whats_new", "Updated via GitHub Actions.")),
+                  "file": f"apps/{py_file.name}",
+              })
+
+          store_path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+          print(f"Updated store.json with {len(entries)} apps.")
+          EOF
+
+      - name: Commit store.json if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add store.json
+          git diff --cached --quiet || git commit -m "Auto-update store.json"
+          git push
