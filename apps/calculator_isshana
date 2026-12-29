@@ -1,0 +1,831 @@
+
+import sys
+import ast
+import math
+import operator
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+    QGridLayout, QLabel, QPushButton, QLineEdit,
+    QFrame, QDialog, QListWidget, QDialogButtonBox,
+    QMessageBox, QSizePolicy
+)
+
+APP_META = {
+    "id": "calculator",
+    "name": "Calculator",
+    "sub": "Smart Calculator",
+    "icon": "calculator",
+}
+
+
+# =========================================================
+# SAFE MATHEMATICAL EXPRESSION ENGINE
+# =========================================================
+
+class CalculatorEngine:
+
+    def __init__(self):
+        self.degrees = True
+
+    def calculate(self, expression, answer=0):
+        expression = expression.strip()
+
+        if not expression:
+            raise ValueError("Enter an expression")
+
+        expression = expression.replace("×", "*")
+        expression = expression.replace("÷", "/")
+        expression = expression.replace("^", "**")
+        expression = expression.replace("π", "pi")
+
+        if len(expression) > 250:
+            raise ValueError("Expression is too long")
+
+        tree = ast.parse(expression, mode="eval")
+
+        functions = {
+            "sqrt": math.sqrt,
+            "abs": abs,
+            "round": round,
+            "floor": math.floor,
+            "ceil": math.ceil,
+            "factorial": self.factorial,
+            "log": math.log10,
+            "ln": math.log,
+            "exp": math.exp,
+        }
+
+        if self.degrees:
+            functions.update({
+                "sin": lambda x: math.sin(math.radians(x)),
+                "cos": lambda x: math.cos(math.radians(x)),
+                "tan": lambda x: math.tan(math.radians(x)),
+                "asin": lambda x: math.degrees(math.asin(x)),
+                "acos": lambda x: math.degrees(math.acos(x)),
+                "atan": lambda x: math.degrees(math.atan(x)),
+            })
+        else:
+            functions.update({
+                "sin": math.sin,
+                "cos": math.cos,
+                "tan": math.tan,
+                "asin": math.asin,
+                "acos": math.acos,
+                "atan": math.atan,
+            })
+
+        names = {
+            "pi": math.pi,
+            "e": math.e,
+            "Ans": float(answer),
+        }
+
+        return self.evaluate_node(
+            tree.body, functions, names
+        )
+
+    @staticmethod
+    def factorial(value):
+        if not isinstance(value, (int, float)):
+            raise ValueError("Invalid factorial")
+
+        if value < 0 or value > 170 or int(value) != value:
+            raise ValueError("Factorial needs an integer from 0 to 170")
+
+        return math.factorial(int(value))
+
+    def evaluate_node(self, node, functions, names):
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, bool):
+                raise ValueError("Invalid value")
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError("Invalid value")
+
+        if isinstance(node, ast.Name):
+            if node.id in names:
+                return names[node.id]
+            raise ValueError("Unknown constant")
+
+        if isinstance(node, ast.UnaryOp):
+            value = self.evaluate_node(
+                node.operand, functions, names
+            )
+
+            if isinstance(node.op, ast.UAdd):
+                return +value
+            if isinstance(node.op, ast.USub):
+                return -value
+
+            raise ValueError("Invalid operation")
+
+        if isinstance(node, ast.BinOp):
+            left = self.evaluate_node(
+                node.left, functions, names
+            )
+            right = self.evaluate_node(
+                node.right, functions, names
+            )
+
+            operations = {
+                ast.Add: operator.add,
+                ast.Sub: operator.sub,
+                ast.Mult: operator.mul,
+                ast.Div: operator.truediv,
+                ast.Mod: operator.mod,
+                ast.Pow: operator.pow,
+            }
+
+            for op_type, operation in operations.items():
+                if isinstance(node.op, op_type):
+                    if isinstance(node.op, ast.Pow) and abs(right) > 1000:
+                        raise ValueError("Exponent too large")
+
+                    result = operation(left, right)
+                    return self.check_result(result)
+
+            raise ValueError("Invalid operation")
+
+        if isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name):
+                raise ValueError("Invalid function")
+
+            function_name = node.func.id
+
+            if function_name not in functions:
+                raise ValueError("Unknown function")
+
+            if node.keywords or len(node.args) != 1:
+                raise ValueError("Function needs one argument")
+
+            value = self.evaluate_node(
+                node.args[0], functions, names
+            )
+
+            result = functions[function_name](value)
+            return self.check_result(result)
+
+        raise ValueError("Invalid expression")
+
+    @staticmethod
+    def check_result(value):
+        if isinstance(value, complex):
+            raise ValueError("Complex results are not supported")
+
+        if not isinstance(value, (int, float)):
+            raise ValueError("Invalid result")
+
+        if not math.isfinite(value):
+            raise ValueError("Result is not finite")
+
+        if abs(value) > 1e300:
+            raise ValueError("Result is too large")
+
+        return value
+
+
+# =========================================================
+# CALCULATOR APP
+# =========================================================
+
+class Calculator(QWidget):
+
+    PURPLE = "#a78bfa"
+
+    def __init__(self, shell=None):
+        super().__init__()
+
+        self.shell = shell
+        self.engine = CalculatorEngine()
+
+        self.answer = 0
+        self.memory = 0
+        self.history = []
+
+        self.scientific = True
+
+        self.setWindowTitle("GridOS Calculator")
+        self.setObjectName("Calculator")
+        self.setStyleSheet(self.styles())
+
+        self.build_ui()
+        self.setup_shortcuts()
+
+    # -----------------------------------------------------
+    # THEME
+    # -----------------------------------------------------
+
+    def styles(self):
+        return """
+        QWidget#Calculator {
+            background: #090811;
+            color: #f5f0ff;
+            font-family: Sans Serif;
+        }
+
+        QLabel {
+            color: #f5f0ff;
+        }
+
+        QFrame#Display {
+            background: #171323;
+            border: 1px solid #352945;
+            border-radius: 20px;
+        }
+
+        QFrame#Panel {
+            background: #151120;
+            border: 1px solid #30263f;
+            border-radius: 16px;
+        }
+
+        QLabel#Title {
+            font-size: 23px;
+            font-weight: bold;
+            color: white;
+        }
+
+        QLabel#Muted {
+            color: #a49ab8;
+            font-size: 10px;
+        }
+
+        QLabel#Expression {
+            color: #b9abc9;
+            font-size: 18px;
+        }
+
+        QLabel#Result {
+            color: #ffffff;
+            font-size: 36px;
+            font-weight: bold;
+        }
+
+        QLineEdit {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 22px;
+            padding: 5px;
+            selection-background-color: #8b5cf6;
+        }
+
+        QPushButton {
+            background: #211a30;
+            color: #eee8ff;
+            border: 1px solid #3b3050;
+            border-radius: 13px;
+            font-size: 16px;
+            font-weight: bold;
+            min-height: 43px;
+        }
+
+        QPushButton:hover {
+            background: #362747;
+            border-color: #a78bfa;
+        }
+
+        QPushButton:pressed {
+            background: #50366f;
+        }
+
+        QPushButton#Number {
+            background: #1b1727;
+            border: 1px solid #30263f;
+            font-size: 19px;
+        }
+
+        QPushButton#Number:hover {
+            background: #292139;
+        }
+
+        QPushButton#Operator {
+            background: #2b203d;
+            color: #c4b5fd;
+            border: 1px solid #49355e;
+        }
+
+        QPushButton#Function {
+            background: #211a30;
+            color: #c4b5fd;
+            font-size: 12px;
+        }
+
+        QPushButton#Equals {
+            background: #8248e8;
+            border: none;
+            color: white;
+            font-size: 22px;
+        }
+
+        QPushButton#Equals:hover {
+            background: #9b6cf4;
+        }
+
+        QPushButton#Danger {
+            background: #352039;
+            color: #f0abfc;
+            border: 1px solid #58365f;
+            font-size: 13px;
+        }
+
+        QPushButton#Toggle {
+            background: #302342;
+            border: 1px solid #7652a8;
+            color: #d9c8ff;
+            font-size: 11px;
+        }
+
+        QListWidget {
+            background: #171323;
+            color: white;
+            border: 1px solid #30263f;
+            border-radius: 12px;
+            padding: 8px;
+        }
+
+        QListWidget::item {
+            padding: 12px;
+            border-bottom: 1px solid #30263f;
+        }
+
+        QListWidget::item:selected {
+            background: #392653;
+        }
+        """
+
+    # -----------------------------------------------------
+    # UI
+    # -----------------------------------------------------
+
+    def build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 14)
+        root.setSpacing(10)
+
+        # Header
+        if self.shell and hasattr(self.shell, "_app_header"):
+            root.addLayout(
+                self.shell._app_header("Calculator")
+            )
+        else:
+            header = QHBoxLayout()
+
+            title_col = QVBoxLayout()
+            title_col.setSpacing(1)
+
+            title = QLabel("Calculator")
+            title.setObjectName("Title")
+
+            subtitle = QLabel("SMART • SCIENTIFIC • SIMPLE")
+            subtitle.setObjectName("Muted")
+
+            title_col.addWidget(title)
+            title_col.addWidget(subtitle)
+
+            header.addLayout(title_col)
+            header.addStretch()
+
+            history_btn = QPushButton("◷")
+            history_btn.setFixedSize(42, 42)
+            history_btn.clicked.connect(self.show_history)
+
+            header.addWidget(history_btn)
+            root.addLayout(header)
+
+        # Display
+        display = QFrame()
+        display.setObjectName("Display")
+
+        display_layout = QVBoxLayout(display)
+        display_layout.setContentsMargins(15, 12, 15, 12)
+        display_layout.setSpacing(6)
+
+        top_row = QHBoxLayout()
+
+        self.mode_label = QLabel("SCIENTIFIC MODE")
+        self.mode_label.setObjectName("Muted")
+
+        self.angle_btn = QPushButton("DEG")
+        self.angle_btn.setObjectName("Toggle")
+        self.angle_btn.setFixedSize(55, 30)
+        self.angle_btn.clicked.connect(self.toggle_angle)
+
+        top_row.addWidget(self.mode_label)
+        top_row.addStretch()
+        top_row.addWidget(self.angle_btn)
+
+        display_layout.addLayout(top_row)
+
+        self.expression = QLineEdit()
+        self.expression.setPlaceholderText("0")
+        self.expression.setAlignment(
+            Qt.AlignmentFlag.AlignRight
+        )
+        self.expression.setClearButtonEnabled(False)
+        self.expression.textChanged.connect(
+            self.update_preview
+        )
+
+        display_layout.addWidget(self.expression)
+
+        self.preview = QLabel("Ready")
+        self.preview.setObjectName("Muted")
+        self.preview.setAlignment(
+            Qt.AlignmentFlag.AlignRight
+        )
+
+        display_layout.addWidget(self.preview)
+
+        root.addWidget(display)
+
+        # Memory row
+        memory_row = QHBoxLayout()
+        memory_row.setSpacing(6)
+
+        memory_buttons = [
+            ("MC", self.memory_clear),
+            ("MR", self.memory_recall),
+            ("M+", self.memory_add),
+            ("M−", self.memory_subtract),
+            ("Ans", lambda: self.insert("Ans")),
+        ]
+
+        for label, callback in memory_buttons:
+            button = QPushButton(label)
+            button.setObjectName("Function")
+            button.setMinimumHeight(35)
+            button.clicked.connect(callback)
+            memory_row.addWidget(button)
+
+        root.addLayout(memory_row)
+
+        # Scientific functions
+        self.science_panel = QWidget()
+        science_grid = QGridLayout(self.science_panel)
+        science_grid.setContentsMargins(0, 0, 0, 0)
+        science_grid.setSpacing(6)
+
+        scientific_keys = [
+            ("sin", "sin("), ("cos", "cos("),
+            ("tan", "tan("), ("√", "sqrt("),
+            ("ln", "ln("), ("log", "log("),
+            ("x²", "^2"), ("xʸ", "^"),
+            ("π", "pi"), ("e", "e"),
+            ("(", "("), (")", ")"),
+        ]
+
+        for index, (label, value) in enumerate(scientific_keys):
+            button = QPushButton(label)
+            button.setObjectName("Function")
+            button.setMinimumHeight(36)
+            button.clicked.connect(
+                lambda checked=False, v=value:
+                self.insert(v)
+            )
+            science_grid.addWidget(
+                button, index // 4, index % 4
+            )
+
+        root.addWidget(self.science_panel)
+
+        # Main keypad
+        keypad = QGridLayout()
+        keypad.setSpacing(7)
+
+        keys = [
+            ("AC", 0, 0, "Danger", self.clear),
+            ("⌫", 0, 1, "Danger", self.backspace),
+            ("%", 0, 2, "Operator", self.percent),
+            ("÷", 0, 3, "Operator", lambda: self.insert("÷")),
+
+            ("7", 1, 0, "Number", lambda: self.insert("7")),
+            ("8", 1, 1, "Number", lambda: self.insert("8")),
+            ("9", 1, 2, "Number", lambda: self.insert("9")),
+            ("×", 1, 3, "Operator", lambda: self.insert("×")),
+
+            ("4", 2, 0, "Number", lambda: self.insert("4")),
+            ("5", 2, 1, "Number", lambda: self.insert("5")),
+            ("6", 2, 2, "Number", lambda: self.insert("6")),
+            ("−", 2, 3, "Operator", lambda: self.insert("-")),
+
+            ("1", 3, 0, "Number", lambda: self.insert("1")),
+            ("2", 3, 1, "Number", lambda: self.insert("2")),
+            ("3", 3, 2, "Number", lambda: self.insert("3")),
+            ("+", 3, 3, "Operator", lambda: self.insert("+")),
+
+            ("±", 4, 0, "Operator", self.toggle_sign),
+            ("0", 4, 1, "Number", lambda: self.insert("0")),
+            (".", 4, 2, "Number", lambda: self.insert(".")),
+            ("=", 4, 3, "Equals", self.calculate),
+        ]
+
+        for label, row, col, style, callback in keys:
+            button = QPushButton(label)
+            button.setObjectName(style)
+            button.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Expanding
+            )
+            button.setMinimumHeight(47)
+            button.clicked.connect(callback)
+            keypad.addWidget(button, row, col)
+
+        root.addLayout(keypad, 1)
+
+        # Bottom toolbar
+        bottom = QHBoxLayout()
+
+        self.science_toggle = QPushButton("⌁  Scientific")
+        self.science_toggle.setObjectName("Function")
+        self.science_toggle.clicked.connect(
+            self.toggle_scientific
+        )
+
+        copy_btn = QPushButton("▣  Copy result")
+        copy_btn.setObjectName("Function")
+        copy_btn.clicked.connect(self.copy_result)
+
+        bottom.addWidget(self.science_toggle)
+        bottom.addWidget(copy_btn)
+
+        root.addLayout(bottom)
+
+    # -----------------------------------------------------
+    # Keyboard
+    # -----------------------------------------------------
+
+    def setup_shortcuts(self):
+        shortcuts = [
+            ("Return", self.calculate),
+            ("Enter", self.calculate),
+            ("Escape", self.clear),
+            ("Backspace", self.backspace),
+        ]
+
+        for key, callback in shortcuts:
+            shortcut = QShortcut(
+                QKeySequence(key), self
+            )
+            shortcut.activated.connect(callback)
+
+    # -----------------------------------------------------
+    # Expression input
+    # -----------------------------------------------------
+
+    def insert(self, value):
+        cursor = self.expression.cursorPosition()
+        text = self.expression.text()
+
+        self.expression.setText(
+            text[:cursor] + value + text[cursor:]
+        )
+        self.expression.setCursorPosition(
+            cursor + len(value)
+        )
+        self.expression.setFocus()
+
+    def clear(self):
+        self.expression.clear()
+        self.preview.setText("Ready")
+        self.expression.setFocus()
+
+    def backspace(self):
+        cursor = self.expression.cursorPosition()
+        text = self.expression.text()
+
+        if cursor > 0:
+            self.expression.setText(
+                text[:cursor - 1] + text[cursor:]
+            )
+            self.expression.setCursorPosition(cursor - 1)
+
+        self.expression.setFocus()
+
+    def toggle_sign(self):
+        text = self.expression.text().strip()
+
+        if not text:
+            self.insert("-")
+        elif text.startswith("-"):
+            self.expression.setText(text[1:])
+        else:
+            self.expression.setText("-(" + text + ")")
+
+    def percent(self):
+        # Converts the current expression to a percentage.
+        self.insert("/100")
+
+    # -----------------------------------------------------
+    # Calculation
+    # -----------------------------------------------------
+
+    def calculate_value(self):
+        return self.engine.calculate(
+            self.expression.text(),
+            self.answer
+        )
+
+    def format_number(self, value):
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+
+        return f"{value:.12g}"
+
+    def calculate(self):
+        expression = self.expression.text().strip()
+
+        if not expression:
+            return
+
+        try:
+            result = self.calculate_value()
+            formatted = self.format_number(result)
+
+            self.history.insert(
+                0, (expression, formatted)
+            )
+            self.history = self.history[:100]
+
+            self.answer = result
+            self.expression.setText(formatted)
+            self.preview.setText("✓  Calculation complete")
+
+        except Exception as error:
+            self.preview.setText("⚠  " + str(error))
+
+    def update_preview(self, text):
+        if not text.strip():
+            self.preview.setText("Ready")
+            return
+
+        try:
+            result = self.engine.calculate(
+                text, self.answer
+            )
+
+            self.preview.setText(
+                "=  " + self.format_number(result)
+            )
+
+        except Exception:
+            self.preview.setText("")
+
+    # -----------------------------------------------------
+    # Angle mode
+    # -----------------------------------------------------
+
+    def toggle_angle(self):
+        self.engine.degrees = not self.engine.degrees
+
+        self.angle_btn.setText(
+            "DEG" if self.engine.degrees else "RAD"
+        )
+
+        self.update_preview(self.expression.text())
+
+    # -----------------------------------------------------
+    # Scientific mode
+    # -----------------------------------------------------
+
+    def toggle_scientific(self):
+        self.scientific = not self.scientific
+
+        self.science_panel.setVisible(
+            self.scientific
+        )
+
+        self.science_toggle.setText(
+            "⌁  Scientific" if self.scientific
+            else "⌁  Basic"
+        )
+
+        self.mode_label.setText(
+            "SCIENTIFIC MODE" if self.scientific
+            else "BASIC MODE"
+        )
+
+    # -----------------------------------------------------
+    # Memory
+    # -----------------------------------------------------
+
+    def current_value(self):
+        try:
+            return self.calculate_value()
+        except Exception:
+            return self.answer
+
+    def memory_clear(self):
+        self.memory = 0
+        self.preview.setText("Memory cleared")
+
+    def memory_recall(self):
+        self.insert(self.format_number(self.memory))
+
+    def memory_add(self):
+        self.memory += self.current_value()
+        self.preview.setText("Added to memory")
+
+    def memory_subtract(self):
+        self.memory -= self.current_value()
+        self.preview.setText("Subtracted from memory")
+
+    # -----------------------------------------------------
+    # History
+    # -----------------------------------------------------
+
+    def show_history(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Calculation History")
+        dialog.resize(350, 450)
+        dialog.setStyleSheet(self.styles())
+
+        layout = QVBoxLayout(dialog)
+
+        heading = QLabel("Recent calculations")
+        heading.setStyleSheet(
+            "font-size: 19px; font-weight: bold;"
+        )
+        layout.addWidget(heading)
+
+        listing = QListWidget()
+
+        for expression, result in self.history:
+            listing.addItem(
+                f"{expression}\n= {result}"
+            )
+
+        if not self.history:
+            listing.addItem("No calculations yet.")
+
+        layout.addWidget(listing)
+
+        buttons = QHBoxLayout()
+
+        use_btn = QPushButton("Use selected")
+        clear_btn = QPushButton("Clear history")
+        close_btn = QPushButton("Close")
+
+        buttons.addWidget(use_btn)
+        buttons.addWidget(clear_btn)
+        buttons.addWidget(close_btn)
+
+        layout.addLayout(buttons)
+
+        def use_selected():
+            index = listing.currentRow()
+
+            if 0 <= index < len(self.history):
+                expression = self.history[index][0]
+                self.expression.setText(expression)
+                dialog.accept()
+
+        def clear_history():
+            self.history.clear()
+            listing.clear()
+            listing.addItem("No calculations yet.")
+
+        use_btn.clicked.connect(use_selected)
+        clear_btn.clicked.connect(clear_history)
+        close_btn.clicked.connect(dialog.accept)
+
+        dialog.exec()
+
+    # -----------------------------------------------------
+    # Copy result
+    # -----------------------------------------------------
+
+    def copy_result(self):
+        try:
+            result = self.calculate_value()
+            QApplication.clipboard().setText(
+                self.format_number(result)
+            )
+            self.preview.setText("✓  Result copied")
+        except Exception:
+            self.preview.setText("Nothing to copy")
+
+
+# =========================================================
+# GRIDOS ENTRY POINT
+# =========================================================
+
+def build(shell):
+    return Calculator(shell)
+
+
+# =========================================================
+# STANDALONE PREVIEW
+# =========================================================
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+
+    window = build(None)
+    window.resize(480, 800)
+    window.show()
+
+    sys.exit(app.exec())
