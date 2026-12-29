@@ -1,0 +1,633 @@
+
+import sys
+import json
+import urllib.request
+import urllib.parse
+from datetime import datetime
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QLineEdit, QFrame, QScrollArea, QSizePolicy
+)
+
+APP_META = {
+    "id": "skypulse",
+    "name": "SkyPulse",
+    "sub": "Live Weather & Forecast",
+    "icon": "system"
+}
+
+BG = "#09070f"
+PANEL = "#15111f"
+PANEL2 = "#20192e"
+BORDER = "#342844"
+PURPLE = "#a78bfa"
+ACCENT = "#8b5cf6"
+TEXT = "#f5f3ff"
+MUTED = "#a49ab5"
+BLUE = "#60a5fa"
+GREEN = "#4ade80"
+ORANGE = "#fb923c"
+
+
+def get_json(url):
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "SkyPulse-GridOS/1.0"}
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def weather_info(code):
+    codes = {
+        0: ("Clear sky", "☀", "#fbbf24"),
+        1: ("Mainly clear", "🌤", "#fbbf24"),
+        2: ("Partly cloudy", "⛅", "#a78bfa"),
+        3: ("Overcast", "☁", "#94a3b8"),
+        45: ("Foggy", "🌫", "#94a3b8"),
+        48: ("Rime fog", "🌫", "#94a3b8"),
+        51: ("Light drizzle", "🌦", "#60a5fa"),
+        53: ("Drizzle", "🌦", "#60a5fa"),
+        55: ("Heavy drizzle", "🌧", "#60a5fa"),
+        56: ("Freezing drizzle", "🌧", "#60a5fa"),
+        57: ("Freezing drizzle", "🌧", "#60a5fa"),
+        61: ("Light rain", "🌦", "#60a5fa"),
+        63: ("Rain", "🌧", "#60a5fa"),
+        65: ("Heavy rain", "🌧", "#60a5fa"),
+        66: ("Freezing rain", "🌧", "#60a5fa"),
+        67: ("Freezing rain", "🌧", "#60a5fa"),
+        71: ("Light snow", "🌨", "#bfdbfe"),
+        73: ("Snow", "🌨", "#bfdbfe"),
+        75: ("Heavy snow", "❄", "#bfdbfe"),
+        77: ("Snow grains", "❄", "#bfdbfe"),
+        80: ("Rain showers", "🌦", "#60a5fa"),
+        81: ("Rain showers", "🌧", "#60a5fa"),
+        82: ("Heavy showers", "⛈", "#60a5fa"),
+        85: ("Snow showers", "🌨", "#bfdbfe"),
+        86: ("Heavy snow showers", "❄", "#bfdbfe"),
+        95: ("Thunderstorm", "⛈", "#c084fc"),
+        96: ("Thunderstorm with hail", "⛈", "#c084fc"),
+        99: ("Thunderstorm with hail", "⛈", "#c084fc")
+    }
+    return codes.get(code, ("Unknown", "🌡", PURPLE))
+
+
+class WeatherWorker(QThread):
+    success = pyqtSignal(dict)
+    error = pyqtSignal(str)
+
+    def __init__(self, mode, value):
+        super().__init__()
+        self.mode = mode
+        self.value = value
+
+    def run(self):
+        try:
+            if self.mode == "search":
+                self.search_city()
+            else:
+                self.fetch_weather()
+        except Exception as exc:
+            self.error.emit(str(exc))
+
+    def search_city(self):
+        query = urllib.parse.urlencode({
+            "name": self.value,
+            "count": 1,
+            "language": "en",
+            "format": "json"
+        })
+        url = "https://geocoding-api.open-meteo.com/v1/search?" + query
+        data = get_json(url)
+        results = data.get("results", [])
+
+        if not results:
+            self.error.emit("City not found. Try another spelling.")
+            return
+
+        place = results[0]
+        self.fetch_location(
+            place["latitude"],
+            place["longitude"],
+            place.get("name", self.value),
+            place.get("admin1", ""),
+            place.get("country", "")
+        )
+
+    def fetch_location(self, lat, lon, name, region, country):
+        query = urllib.parse.urlencode({
+            "latitude": lat,
+            "longitude": lon,
+            "current": (
+                "temperature_2m,relative_humidity_2m,"
+                "apparent_temperature,is_day,precipitation,"
+                "weather_code,cloud_cover,pressure_msl,"
+                "wind_speed_10m,wind_direction_10m"
+            ),
+            "hourly": (
+                "temperature_2m,precipitation_probability,"
+                "weather_code,relative_humidity_2m"
+            ),
+            "daily": (
+                "weather_code,temperature_2m_max,temperature_2m_min,"
+                "precipitation_probability_max,sunrise,sunset,uv_index_max"
+            ),
+            "forecast_days": 7,
+            "timezone": "auto"
+        })
+        url = "https://api.open-meteo.com/v1/forecast?" + query
+        data = get_json(url)
+        data["place"] = {
+            "name": name,
+            "region": region,
+            "country": country,
+            "latitude": lat,
+            "longitude": lon
+        }
+        self.success.emit(data)
+
+    def fetch_weather(self):
+        lat, lon, name, region, country = self.value
+        self.fetch_location(lat, lon, name, region, country)
+
+
+class SkyPulse(QWidget):
+    def __init__(self, shell=None):
+        super().__init__()
+        self.shell = shell
+        self.worker = None
+        self.weather = None
+        self.place = {
+            "name": "Chennai",
+            "region": "Tamil Nadu",
+            "country": "India",
+            "latitude": 13.0827,
+            "longitude": 80.2707
+        }
+
+        self.setup_ui()
+        self.fetch_current()
+
+    def setup_ui(self):
+        self.setWindowTitle("SkyPulse")
+        self.setMinimumSize(350, 600)
+
+        self.setStyleSheet(f"""
+            QWidget {{
+                background:{BG};
+                color:{TEXT};
+                font-family:'Segoe UI',sans-serif;
+                font-size:12px;
+            }}
+            QFrame#panel {{
+                background:{PANEL};
+                border:1px solid {BORDER};
+                border-radius:16px;
+            }}
+            QLabel#muted {{ color:{MUTED}; }}
+            QLineEdit {{
+                background:{PANEL2};
+                border:1px solid {BORDER};
+                border-radius:11px;
+                padding:11px;
+                color:{TEXT};
+                selection-background-color:{ACCENT};
+            }}
+            QPushButton {{
+                background:{PANEL2};
+                color:{TEXT};
+                border:1px solid {BORDER};
+                border-radius:10px;
+                padding:9px 12px;
+                font-weight:700;
+            }}
+            QPushButton#primary {{
+                background:{ACCENT};
+                color:white;
+                border:0;
+            }}
+            QPushButton:hover {{ border-color:{PURPLE}; }}
+            QScrollArea {{
+                border:0;
+                background:transparent;
+            }}
+        """)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(15, 13, 15, 12)
+        root.setSpacing(11)
+
+        header = QHBoxLayout()
+        brand = QVBoxLayout()
+        logo = QLabel("SkyPulse")
+        logo.setStyleSheet(
+            "font-size:25px;font-weight:900;color:#c4b5fd;"
+        )
+        subtitle = QLabel("YOUR WORLD, AT A GLANCE")
+        subtitle.setObjectName("muted")
+        subtitle.setStyleSheet(
+            "font-size:9px;font-weight:800;letter-spacing:1.5px;"
+        )
+        brand.addWidget(logo)
+        brand.addWidget(subtitle)
+        header.addLayout(brand)
+        header.addStretch()
+
+        self.refresh_btn = QPushButton("↻")
+        self.refresh_btn.setFixedSize(42, 42)
+        self.refresh_btn.clicked.connect(self.fetch_current)
+        header.addWidget(self.refresh_btn)
+        root.addLayout(header)
+
+        search = QHBoxLayout()
+        self.city_input = QLineEdit()
+        self.city_input.setPlaceholderText("Search city...")
+        self.city_input.returnPressed.connect(self.search_city)
+        search.addWidget(self.city_input, 1)
+
+        self.search_btn = QPushButton("Search")
+        self.search_btn.setObjectName("primary")
+        self.search_btn.clicked.connect(self.search_city)
+        search.addWidget(self.search_btn)
+        root.addLayout(search)
+
+        self.status = QLabel("Connecting to weather service...")
+        self.status.setObjectName("muted")
+        self.status.setStyleSheet("font-size:10px;")
+        root.addWidget(self.status)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        self.content = QWidget()
+        self.body = QVBoxLayout(self.content)
+        self.body.setContentsMargins(0, 0, 3, 0)
+        self.body.setSpacing(12)
+
+        self.scroll.setWidget(self.content)
+        root.addWidget(self.scroll, 1)
+
+        footer = QLabel("WEATHER DATA BY OPEN-METEO")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setObjectName("muted")
+        footer.setStyleSheet("font-size:9px;letter-spacing:1px;")
+        root.addWidget(footer)
+
+        self.show_loading()
+
+    def clear_body(self):
+        while self.body.count():
+            item = self.body.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+    def make_panel(self):
+        panel = QFrame()
+        panel.setObjectName("panel")
+        return panel
+
+    def add_section_title(self, title, subtitle=None):
+        row = QHBoxLayout()
+        label = QLabel(title)
+        label.setStyleSheet("font-size:16px;font-weight:900;")
+        row.addWidget(label)
+        row.addStretch()
+        if subtitle:
+            small = QLabel(subtitle)
+            small.setObjectName("muted")
+            row.addWidget(small)
+        self.body.addLayout(row)
+
+    def show_loading(self):
+        self.clear_body()
+        panel = self.make_panel()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(18, 25, 18, 25)
+        label = QLabel("☁")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setStyleSheet("font-size:48px;color:#a78bfa;")
+        message = QLabel("Getting the latest forecast...")
+        message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        message.setStyleSheet("font-size:14px;font-weight:800;")
+        layout.addWidget(label)
+        layout.addWidget(message)
+        self.body.addWidget(panel)
+
+    def fetch_current(self):
+        if self.worker and self.worker.isRunning():
+            return
+        p = self.place
+        self.start_worker("weather", (
+            p["latitude"], p["longitude"], p["name"],
+            p["region"], p["country"]
+        ))
+
+    def search_city(self):
+        name = self.city_input.text().strip()
+        if not name:
+            self.status.setText("Enter a city name first.")
+            return
+        if self.worker and self.worker.isRunning():
+            return
+        self.start_worker("search", name)
+
+    def start_worker(self, mode, value):
+        self.show_loading()
+        self.status.setText("Fetching live weather...")
+        self.search_btn.setEnabled(False)
+        self.refresh_btn.setEnabled(False)
+
+        self.worker = WeatherWorker(mode, value)
+        self.worker.success.connect(self.on_weather)
+        self.worker.error.connect(self.on_error)
+        self.worker.finished.connect(self.worker_finished)
+        self.worker.start()
+
+    def worker_finished(self):
+        self.search_btn.setEnabled(True)
+        self.refresh_btn.setEnabled(True)
+
+    def on_error(self, message):
+        self.status.setText("Weather update failed.")
+        self.clear_body()
+
+        panel = self.make_panel()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(18, 20, 18, 20)
+
+        title = QLabel("Couldn't load weather")
+        title.setStyleSheet("font-size:16px;font-weight:900;color:#fb7185;")
+        detail = QLabel(message)
+        detail.setWordWrap(True)
+        detail.setObjectName("muted")
+        retry = QPushButton("Try again")
+        retry.setObjectName("primary")
+        retry.clicked.connect(self.fetch_current)
+
+        layout.addWidget(title)
+        layout.addWidget(detail)
+        layout.addWidget(retry)
+        self.body.addWidget(panel)
+
+    def on_weather(self, data):
+        self.weather = data
+        self.place = data["place"]
+        self.render_weather(data)
+
+        current = data.get("current", {})
+        updated = current.get("time", "")
+        self.status.setText("Updated " + updated.replace("T", " ") + " local time")
+
+    def render_weather(self, data):
+        self.clear_body()
+        current = data.get("current", {})
+        hourly = data.get("hourly", {})
+        daily = data.get("daily", {})
+        place = data.get("place", {})
+
+        name = place.get("name", "Unknown")
+        region = place.get("region", "")
+        country = place.get("country", "")
+
+        location = QLabel("⌖  " + ", ".join(
+            x for x in [name, region, country] if x
+        ))
+        location.setStyleSheet(
+            "font-size:14px;font-weight:800;color:#c4b5fd;"
+        )
+        self.body.addWidget(location)
+
+        code = int(current.get("weather_code", 0))
+        description, symbol, icon_color = weather_info(code)
+
+        hero = self.make_panel()
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(18, 18, 18, 18)
+        hero_layout.setSpacing(5)
+
+        top = QHBoxLayout()
+        weather_symbol = QLabel(symbol)
+        weather_symbol.setStyleSheet(
+            f"font-size:62px;color:{icon_color};"
+        )
+        top.addWidget(weather_symbol)
+        top.addStretch()
+
+        temperature = QLabel(
+            f"{round(current.get('temperature_2m', 0))}°"
+        )
+        temperature.setStyleSheet(
+            "font-size: sixty; font-size:58px; font-weight:900;"
+            "color:#f5f3ff;"
+        )
+        top.addWidget(temperature)
+        hero_layout.addLayout(top)
+
+        condition = QLabel(description)
+        condition.setStyleSheet("font-size:19px;font-weight:900;")
+        hero_layout.addWidget(condition)
+
+        feels = QLabel(
+            f"Feels like {round(current.get('apparent_temperature', 0))}°C"
+            f"   •   {description}"
+        )
+        feels.setObjectName("muted")
+        hero_layout.addWidget(feels)
+
+        hi_lo = "Forecast unavailable"
+        if daily.get("temperature_2m_max"):
+            hi_lo = (
+                f"Today's high {round(daily['temperature_2m_max'][0])}°"
+                f"   /   low {round(daily['temperature_2m_min'][0])}°"
+            )
+        range_label = QLabel(hi_lo)
+        range_label.setStyleSheet("color:#c4b5fd;font-weight:800;")
+        hero_layout.addWidget(range_label)
+        self.body.addWidget(hero)
+
+        self.add_section_title("Weather details")
+
+        details = QFrame()
+        details.setObjectName("panel")
+        grid = QVBoxLayout(details)
+        grid.setContentsMargins(13, 13, 13, 13)
+        grid.setSpacing(12)
+
+        rows = [
+            ("💧", "Humidity", f"{current.get('relative_humidity_2m', '--')}%"),
+            ("🌬", "Wind speed", f"{current.get('wind_speed_10m', '--')} km/h"),
+            ("☁", "Cloud cover", f"{current.get('cloud_cover', '--')}%"),
+            ("🌧", "Precipitation", f"{current.get('precipitation', '--')} mm"),
+            ("🧭", "Wind direction", f"{current.get('wind_direction_10m', '--')}°"),
+            ("◉", "Pressure", f"{current.get('pressure_msl', '--')} hPa")
+        ]
+
+        for i in range(0, len(rows), 2):
+            line = QHBoxLayout()
+            for icon, label, value in rows[i:i + 2]:
+                cell = QVBoxLayout()
+                title = QLabel(icon + "  " + label)
+                title.setObjectName("muted")
+                title.setStyleSheet("font-size:10px;")
+                val = QLabel(str(value))
+                val.setStyleSheet("font-size:15px;font-weight:900;")
+                cell.addWidget(title)
+                cell.addWidget(val)
+                line.addLayout(cell, 1)
+            grid.addLayout(line)
+
+        self.body.addWidget(details)
+
+        self.add_section_title("Rain heads-up")
+        rain = hourly.get("precipitation_probability", [])
+        times = hourly.get("time", [])
+        current_time = current.get("time", "")
+        start = next(
+            (i for i, t in enumerate(times) if t >= current_time),
+            0
+        )
+        next_rain = rain[start:start + 6]
+        max_rain = max(next_rain, default=0)
+
+        rain_panel = self.make_panel()
+        rain_layout = QHBoxLayout(rain_panel)
+        rain_layout.setContentsMargins(14, 13, 14, 13)
+
+        rain_icon = QLabel("🌧")
+        rain_icon.setStyleSheet("font-size:28px;")
+        rain_layout.addWidget(rain_icon)
+
+        rain_text = QVBoxLayout()
+        rain_title = QLabel(
+            "Rain possible" if max_rain >= 40 else "Low rain chance"
+        )
+        rain_title.setStyleSheet("font-weight:900;")
+        rain_desc = QLabel(
+            f"Highest forecast rain probability in the next 6 hours: {max_rain}%"
+        )
+        rain_desc.setWordWrap(True)
+        rain_desc.setObjectName("muted")
+        rain_text.addWidget(rain_title)
+        rain_text.addWidget(rain_desc)
+        rain_layout.addLayout(rain_text, 1)
+        self.body.addWidget(rain_panel)
+
+        self.add_section_title("Next hours", "Hourly forecast")
+        hour_panel = self.make_panel()
+        hour_layout = QHBoxLayout(hour_panel)
+        hour_layout.setContentsMargins(10, 13, 10, 13)
+        hour_layout.setSpacing(10)
+
+        for i in range(start, min(start + 8, len(times))):
+            cell = QVBoxLayout()
+            time_label = QLabel(times[i][11:16])
+            time_label.setObjectName("muted")
+            time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+            h_code = int(hourly.get("weather_code", [0])[i])
+            _, h_symbol, h_color = weather_info(h_code)
+            icon = QLabel(h_symbol)
+            icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            icon.setStyleSheet(f"font-size:22px;color:{h_color};")
+
+            temp = QLabel(f"{round(hourly['temperature_2m'][i])}°")
+            temp.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            temp.setStyleSheet("font-weight:900;font-size:14px;")
+
+            probability = hourly.get("precipitation_probability", [0] * len(times))[i]
+            chance = QLabel(f"{probability}%")
+            chance.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            chance.setStyleSheet("font-size:10px;color:#60a5fa;")
+
+            cell.addWidget(time_label)
+            cell.addWidget(icon)
+            cell.addWidget(temp)
+            cell.addWidget(chance)
+            hour_layout.addLayout(cell)
+
+        self.body.addWidget(hour_panel)
+
+        self.add_section_title("7-day forecast")
+
+        for i, day in enumerate(daily.get("time", [])):
+            day_panel = self.make_panel()
+            line = QHBoxLayout(day_panel)
+            line.setContentsMargins(12, 10, 12, 10)
+
+            try:
+                dt = datetime.strptime(day, "%Y-%m-%d")
+                day_name = "Today" if i == 0 else dt.strftime("%a, %d %b")
+            except ValueError:
+                day_name = day
+
+            day_label = QLabel(day_name)
+            day_label.setFixedWidth(85)
+            day_label.setStyleSheet("font-weight:800;")
+            line.addWidget(day_label)
+
+            d_code = int(daily["weather_code"][i])
+            _, d_symbol, d_color = weather_info(d_code)
+            symbol_label = QLabel(d_symbol)
+            symbol_label.setStyleSheet(f"font-size:20px;color:{d_color};")
+            line.addWidget(symbol_label)
+
+            chance = daily.get("precipitation_probability_max", [0] * len(daily["time"]))[i]
+            chance_label = QLabel(f"{chance}%")
+            chance_label.setStyleSheet("font-size:10px;color:#60a5fa;")
+            chance_label.setFixedWidth(35)
+            line.addWidget(chance_label)
+
+            line.addStretch()
+
+            low = round(daily["temperature_2m_min"][i])
+            high = round(daily["temperature_2m_max"][i])
+            temps = QLabel(f"{low}°   /   {high}°")
+            temps.setStyleSheet("font-weight:900;")
+            line.addWidget(temps)
+
+            self.body.addWidget(day_panel)
+
+        self.add_section_title("Sun & UV")
+
+        sun_panel = self.make_panel()
+        sun_layout = QHBoxLayout(sun_panel)
+        sun_layout.setContentsMargins(13, 13, 13, 13)
+
+        sunrise = daily.get("sunrise", ["--"])[0][-5:]
+        sunset = daily.get("sunset", ["--"])[0][-5:]
+        uv = daily.get("uv_index_max", ["--"])[0]
+
+        for icon, label, value in [
+            ("🌅", "Sunrise", sunrise),
+            ("🌇", "Sunset", sunset),
+            ("☀", "Max UV", str(uv))
+        ]:
+            cell = QVBoxLayout()
+            top = QLabel(icon + " " + label)
+            top.setObjectName("muted")
+            top.setStyleSheet("font-size:10px;")
+            val = QLabel(str(value))
+            val.setStyleSheet("font-size:15px;font-weight:900;")
+            cell.addWidget(top)
+            cell.addWidget(val)
+            sun_layout.addLayout(cell, 1)
+
+        self.body.addWidget(sun_panel)
+        self.body.addStretch()
+
+
+def build(shell):
+    return SkyPulse(shell)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = build(None)
+    window.resize(480, 800)
+    window.show()
+    sys.exit(app.exec())
