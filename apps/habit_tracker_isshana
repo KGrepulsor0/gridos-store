@@ -1,0 +1,693 @@
+
+import sys
+import json
+from pathlib import Path
+from datetime import date, datetime, timedelta
+
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QFont, QColor
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QFrame, QScrollArea, QDialog, QLineEdit,
+    QComboBox, QMessageBox, QProgressBar, QStackedWidget,
+    QGraphicsDropShadowEffect, QSizePolicy
+)
+
+APP_META = {
+    "id": "habitflow",
+    "name": "HabitFlow",
+    "sub": "Build better routines",
+    "icon": "notes"
+}
+
+BG = "#0b0912"
+PANEL = "#171321"
+PANEL2 = "#201a30"
+PURPLE = "#a78bfa"
+PURPLE_DARK = "#7c3aed"
+TEXT = "#f5f3ff"
+MUTED = "#9991aa"
+GREEN = "#4ade80"
+BORDER = "#302840"
+
+DATA_FILE = Path.home() / ".gridos" / "habitflow_data.json"
+
+COLORS = [
+    "#a78bfa", "#60a5fa", "#4ade80",
+    "#fb923c", "#f472b6", "#facc15"
+]
+
+EMOJIS = [
+    "📚", "💧", "🏃", "🧘", "✍️",
+    "🎨", "🎯", "🌱", "💻", "🎵",
+    "🧹", "😴", "⭐", "📝"
+]
+
+
+def today_key():
+    return date.today().isoformat()
+
+
+def make_card():
+    card = QFrame()
+    card.setStyleSheet(f"""
+        QFrame {{
+            background: {PANEL};
+            border: 1px solid {BORDER};
+            border-radius: 17px;
+        }}
+    """)
+    return card
+
+
+def label(text, size=13, color=TEXT, bold=False):
+    widget = QLabel(text)
+    widget.setFont(QFont("Arial", size, QFont.Weight.Bold if bold else QFont.Weight.Normal))
+    widget.setStyleSheet(f"color: {color}; background: transparent; border: none;")
+    return widget
+
+
+def button_style(color=PURPLE, text_color="#171321"):
+    return f"""
+        QPushButton {{
+            background: {color};
+            color: {text_color};
+            border: none;
+            border-radius: 12px;
+            padding: 11px 15px;
+            font-size: 13px;
+            font-weight: bold;
+        }}
+        QPushButton:hover {{ background: #c4b5fd; }}
+        QPushButton:pressed {{ background: {PURPLE_DARK}; }}
+    """
+
+
+def load_data():
+    try:
+        if DATA_FILE.exists():
+            data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("habits"), list):
+                return data
+    except Exception:
+        pass
+    return {"habits": []}
+
+
+def save_data(data):
+    try:
+        DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+        DATA_FILE.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False),
+            encoding="utf-8"
+        )
+    except Exception as error:
+        print("Could not save HabitFlow data:", error)
+
+
+class HabitDialog(QDialog):
+    def __init__(self, parent=None, habit=None):
+        super().__init__(parent)
+        self.setWindowTitle("Habit details")
+        self.setFixedWidth(340)
+        self.setStyleSheet(f"""
+            QDialog {{ background: {BG}; color: {TEXT}; }}
+            QLineEdit, QComboBox {{
+                background: {PANEL2};
+                color: {TEXT};
+                border: 1px solid {BORDER};
+                border-radius: 10px;
+                padding: 12px;
+                font-size: 14px;
+            }}
+            QComboBox QAbstractItemView {{
+                background: {PANEL2};
+                color: {TEXT};
+                selection-background-color: {PURPLE_DARK};
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(13)
+        layout.setContentsMargins(20, 22, 20, 20)
+
+        layout.addWidget(label("HABIT NAME", 10, MUTED, True))
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("e.g. Read 10 pages")
+        layout.addWidget(self.name_input)
+
+        layout.addWidget(label("CHOOSE AN ICON", 10, MUTED, True))
+        self.emoji = QComboBox()
+        self.emoji.addItems(EMOJIS)
+        layout.addWidget(self.emoji)
+
+        layout.addWidget(label("CHOOSE A COLOR", 10, MUTED, True))
+        self.color = QComboBox()
+        for i, color in enumerate(COLORS):
+            self.color.addItem(f"Color {i + 1}", color)
+        layout.addWidget(self.color)
+
+        actions = QHBoxLayout()
+        cancel = QPushButton("Cancel")
+        cancel.setStyleSheet(button_style(PANEL2, TEXT))
+        cancel.clicked.connect(self.reject)
+
+        save = QPushButton("Save Habit")
+        save.setStyleSheet(button_style())
+        save.clicked.connect(self.accept)
+
+        actions.addWidget(cancel)
+        actions.addWidget(save)
+        layout.addLayout(actions)
+
+        if habit:
+            self.name_input.setText(habit.get("name", ""))
+            self.emoji.setCurrentText(habit.get("emoji", "⭐"))
+            index = self.color.findData(habit.get("color", PURPLE))
+            if index >= 0:
+                self.color.setCurrentIndex(index)
+
+    def get_values(self):
+        return {
+            "name": self.name_input.text().strip(),
+            "emoji": self.emoji.currentText(),
+            "color": self.color.currentData()
+        }
+
+
+class HabitFlow(QWidget):
+    def __init__(self, shell=None):
+        super().__init__()
+        self.shell = shell
+        self.data = load_data()
+        self.current_page = "home"
+
+        self.setObjectName("HabitFlow")
+        self.setStyleSheet(f"""
+            QWidget#HabitFlow {{
+                background: {BG};
+                color: {TEXT};
+                font-family: Arial;
+            }}
+            QScrollArea {{
+                background: transparent;
+                border: none;
+            }}
+            QScrollBar:vertical {{
+                background: transparent;
+                width: 5px;
+                margin: 3px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: #51436b;
+                border-radius: 2px;
+            }}
+        """)
+
+        self.build_ui()
+        self.refresh()
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(60000)
+
+    def build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(17, 12, 17, 12)
+        root.setSpacing(10)
+
+        if self.shell and hasattr(self.shell, "_app_header"):
+            try:
+                root.addWidget(self.shell._app_header("HabitFlow", "Your daily progress"))
+            except Exception:
+                pass
+
+        # Top header
+        header = QHBoxLayout()
+        title_area = QVBoxLayout()
+        title_area.setSpacing(3)
+        title_area.addWidget(label("HabitFlow", 25, TEXT, True))
+        title_area.addWidget(label("SMALL STEPS. BIG CHANGES.", 9, MUTED, True))
+        header.addLayout(title_area)
+        header.addStretch()
+
+        self.date_label = label("", 11, MUTED, True)
+        header.addWidget(self.date_label, alignment=Qt.AlignmentFlag.AlignBottom)
+        root.addLayout(header)
+
+        self.pages = QStackedWidget()
+        root.addWidget(self.pages, 1)
+
+        self.home_page = QWidget()
+        self.stats_page = QWidget()
+        self.pages.addWidget(self.home_page)
+        self.pages.addWidget(self.stats_page)
+
+        self.build_home()
+        self.build_stats()
+
+        # Bottom navigation
+        nav = QFrame()
+        nav.setStyleSheet(f"""
+            QFrame {{
+                background: {PANEL};
+                border: 1px solid {BORDER};
+                border-radius: 16px;
+            }}
+        """)
+        nav_layout = QHBoxLayout(nav)
+        nav_layout.setContentsMargins(8, 7, 8, 7)
+
+        self.home_nav = QPushButton("⌂  Today")
+        self.stats_nav = QPushButton("▥  Insights")
+
+        for b in (self.home_nav, self.stats_nav):
+            b.setMinimumHeight(40)
+            b.setStyleSheet(button_style(PURPLE_DARK if b == self.home_nav else PANEL, TEXT))
+
+        self.home_nav.clicked.connect(lambda: self.switch_page(0))
+        self.stats_nav.clicked.connect(lambda: self.switch_page(1))
+
+        nav_layout.addWidget(self.home_nav)
+        nav_layout.addWidget(self.stats_nav)
+        root.addWidget(nav)
+
+    def build_home(self):
+        layout = QVBoxLayout(self.home_page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        # Daily overview
+        overview = QFrame()
+        overview.setStyleSheet(f"""
+            QFrame {{
+                background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
+                stop:0 #342052, stop:1 #20152f);
+                border: 1px solid #50356f;
+                border-radius: 19px;
+            }}
+        """)
+        ov = QVBoxLayout(overview)
+        ov.setContentsMargins(17, 15, 17, 15)
+        ov.setSpacing(9)
+
+        top = QHBoxLayout()
+        top.addWidget(label("TODAY'S PROGRESS", 10, "#d8c8f7", True))
+        top.addStretch()
+        self.progress_text = label("0%", 20, TEXT, True)
+        top.addWidget(self.progress_text)
+        ov.addLayout(top)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(9)
+        self.progress_bar.setStyleSheet(f"""
+            QProgressBar {{
+                background: #4b3b60;
+                border: none;
+                border-radius: 4px;
+            }}
+            QProgressBar::chunk {{
+                background: {PURPLE};
+                border-radius: 4px;
+            }}
+        """)
+        ov.addWidget(self.progress_bar)
+
+        self.progress_caption = label("Let's make today count!", 11, "#d8c8f7")
+        ov.addWidget(self.progress_caption)
+        layout.addWidget(overview)
+
+        # Habit section heading
+        section = QHBoxLayout()
+        section.addWidget(label("Your habits", 17, TEXT, True))
+        section.addStretch()
+        add_btn = QPushButton("+ Add habit")
+        add_btn.setStyleSheet(button_style())
+        add_btn.clicked.connect(self.add_habit)
+        section.addWidget(add_btn)
+        layout.addLayout(section)
+
+        self.habit_scroll = QScrollArea()
+        self.habit_scroll.setWidgetResizable(True)
+
+        self.habit_container = QWidget()
+        self.habit_list = QVBoxLayout(self.habit_container)
+        self.habit_list.setContentsMargins(0, 0, 3, 0)
+        self.habit_list.setSpacing(9)
+        self.habit_list.addStretch()
+
+        self.habit_scroll.setWidget(self.habit_container)
+        layout.addWidget(self.habit_scroll, 1)
+
+        self.empty_label = label(
+            "No habits yet.\nTap + Add habit to create your first one ✨",
+            13, MUTED
+        )
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_label)
+
+    def build_stats(self):
+        layout = QVBoxLayout(self.stats_page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        layout.addWidget(label("Your insights", 21, TEXT, True))
+        layout.addWidget(label("A little progress adds up.", 11, MUTED))
+
+        stats_row = QHBoxLayout()
+        self.total_stat = self.stat_card("TOTAL HABITS", "0", PURPLE)
+        self.streak_stat = self.stat_card("BEST STREAK", "0 days", "#fb923c")
+        stats_row.addWidget(self.total_stat)
+        stats_row.addWidget(self.streak_stat)
+        layout.addLayout(stats_row)
+
+        self.week_card = make_card()
+        week_layout = QVBoxLayout(self.week_card)
+        week_layout.setContentsMargins(15, 15, 15, 15)
+        week_layout.addWidget(label("THIS WEEK", 11, MUTED, True))
+        week_layout.addWidget(label("Daily completion", 15, TEXT, True))
+
+        self.week_bars = QHBoxLayout()
+        self.week_bars.setSpacing(8)
+        week_layout.addLayout(self.week_bars)
+        layout.addWidget(self.week_card)
+
+        self.insight_card = make_card()
+        insight_layout = QVBoxLayout(self.insight_card)
+        insight_layout.setContentsMargins(15, 15, 15, 15)
+        insight_layout.addWidget(label("YOUR MOMENTUM", 10, MUTED, True))
+        self.insight_text = label("Start checking off habits to see your progress.", 12)
+        self.insight_text.setWordWrap(True)
+        insight_layout.addWidget(self.insight_text)
+        layout.addWidget(self.insight_card)
+
+        layout.addStretch()
+
+    def stat_card(self, heading, value, color):
+        card = make_card()
+        card.setMinimumHeight(100)
+        l = QVBoxLayout(card)
+        l.setContentsMargins(13, 13, 13, 13)
+        l.addWidget(label(heading, 9, MUTED, True))
+        value_label = label(value, 22, color, True)
+        l.addWidget(value_label)
+        return card, value_label
+
+    def streak_for(self, habit):
+        completed = set(habit.get("completed", []))
+        current = 0
+        day = date.today()
+
+        while day.isoformat() in completed:
+            current += 1
+            day -= timedelta(days=1)
+
+        # If not completed today, count from yesterday.
+        if current == 0:
+            day = date.today() - timedelta(days=1)
+            while day.isoformat() in completed:
+                current += 1
+                day -= timedelta(days=1)
+
+        return current
+
+    def best_streak(self, habit):
+        completed = sorted(set(habit.get("completed", [])))
+        if not completed:
+            return 0
+
+        best = current = 1
+        previous = date.fromisoformat(completed[0])
+
+        for item in completed[1:]:
+            current_date = date.fromisoformat(item)
+            if current_date == previous + timedelta(days=1):
+                current += 1
+            else:
+                current = 1
+            best = max(best, current)
+            previous = current_date
+
+        return best
+
+    def completed_today(self):
+        key = today_key()
+        return sum(
+            key in habit.get("completed", [])
+            for habit in self.data["habits"]
+        )
+
+    def refresh(self):
+        self.date_label.setText(date.today().strftime("%a, %d %b"))
+        self.refresh_home()
+        self.refresh_stats()
+
+    def refresh_home(self):
+        habits = self.data["habits"]
+        total = len(habits)
+        completed = self.completed_today()
+        percent = round(completed / total * 100) if total else 0
+
+        self.progress_text.setText(f"{percent}%")
+        self.progress_bar.setValue(percent)
+
+        if total == 0:
+            caption = "Add your first habit to get started!"
+        elif completed == total:
+            caption = "Amazing! You've completed everything today ✨"
+        elif completed == 0:
+            caption = "Every great routine starts with one check-in."
+        else:
+            caption = f"{completed} of {total} habits completed. Keep going!"
+
+        self.progress_caption.setText(caption)
+
+        while self.habit_list.count() > 1:
+            item = self.habit_list.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        self.empty_label.setVisible(total == 0)
+
+        for habit in habits:
+            self.habit_list.insertWidget(
+                self.habit_list.count() - 1,
+                self.make_habit_card(habit)
+            )
+
+    def make_habit_card(self, habit):
+        completed = today_key() in habit.get("completed", [])
+        color = habit.get("color", PURPLE)
+
+        card = make_card()
+        row = QHBoxLayout(card)
+        row.setContentsMargins(12, 11, 12, 11)
+        row.setSpacing(10)
+
+        icon_box = QLabel(habit.get("emoji", "⭐"))
+        icon_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_box.setFixedSize(42, 42)
+        icon_box.setStyleSheet(f"""
+            background: {color}22;
+            border: 1px solid {color}66;
+            border-radius: 13px;
+            font-size: 20px;
+        """)
+        row.addWidget(icon_box)
+
+        details = QVBoxLayout()
+        details.setSpacing(4)
+
+        name = label(habit.get("name", "Habit"), 13, TEXT, True)
+        name.setWordWrap(True)
+        details.addWidget(name)
+
+        streak = self.streak_for(habit)
+        details.addWidget(label(
+            f"🔥 {streak} day streak" if streak else "Start your streak today",
+            10, MUTED
+        ))
+        row.addLayout(details, 1)
+
+        check = QPushButton("✓" if completed else "○")
+        check.setFixedSize(39, 39)
+        check.setStyleSheet(f"""
+            QPushButton {{
+                background: {color if completed else PANEL2};
+                color: {'#171321' if completed else MUTED};
+                border: 1px solid {color};
+                border-radius: 12px;
+                font-size: 20px;
+                font-weight: bold;
+            }}
+            QPushButton:hover {{ border: 2px solid {TEXT}; }}
+        """)
+        check.clicked.connect(
+            lambda checked=False, h=habit: self.toggle_habit(h)
+        )
+        row.addWidget(check)
+
+        more = QPushButton("···")
+        more.setFixedSize(30, 36)
+        more.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent;
+                color: {MUTED};
+                border: none;
+                font-size: 20px;
+            }}
+        """)
+        more.clicked.connect(
+            lambda checked=False, h=habit: self.edit_habit(h)
+        )
+        row.addWidget(more)
+
+        return card
+
+    def toggle_habit(self, habit):
+        completed = habit.setdefault("completed", [])
+        key = today_key()
+
+        if key in completed:
+            completed.remove(key)
+        else:
+            completed.append(key)
+
+        save_data(self.data)
+        self.refresh()
+
+    def add_habit(self):
+        dialog = HabitDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        values = dialog.get_values()
+        if not values["name"]:
+            QMessageBox.information(self, "HabitFlow", "Please enter a habit name.")
+            return
+
+        self.data["habits"].append({
+            "id": str(datetime.now().timestamp()),
+            **values,
+            "completed": [],
+            "created": today_key()
+        })
+
+        save_data(self.data)
+        self.refresh()
+
+    def edit_habit(self, habit):
+        dialog = HabitDialog(self, habit)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        values = dialog.get_values()
+        if not values["name"]:
+            QMessageBox.information(self, "HabitFlow", "Please enter a habit name.")
+            return
+
+        habit.update(values)
+        save_data(self.data)
+        self.refresh()
+
+    def refresh_stats(self):
+        habits = self.data["habits"]
+        total = len(habits)
+        best = max((self.best_streak(h) for h in habits), default=0)
+
+        self.total_stat[1].setText(str(total))
+        self.streak_stat[1].setText(f"{best} days")
+
+        # Rebuild weekly chart
+        while self.week_bars.count():
+            item = self.week_bars.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        today = date.today()
+        week_start = today - timedelta(days=6)
+        daily_percentages = []
+
+        for offset in range(7):
+            day = week_start + timedelta(days=offset)
+            key = day.isoformat()
+            done = sum(key in h.get("completed", []) for h in habits)
+            percent = round(done / total * 100) if total else 0
+            daily_percentages.append(percent)
+
+            column = QVBoxLayout()
+            column.setSpacing(6)
+
+            value = label(f"{percent}%", 9, MUTED, True)
+            value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            column.addWidget(value)
+
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setValue(percent)
+            bar.setTextVisible(False)
+            bar.setOrientation(Qt.Orientation.Vertical)
+            bar.setFixedSize(23, 75)
+            bar.setStyleSheet(f"""
+                QProgressBar {{
+                    background: {PANEL2};
+                    border: none;
+                    border-radius: 6px;
+                }}
+                QProgressBar::chunk {{
+                    background: {PURPLE};
+                    border-radius: 6px;
+                }}
+            """)
+            column.addWidget(bar, alignment=Qt.AlignmentFlag.AlignCenter)
+
+            day_label = label(day.strftime("%a")[:2], 9, MUTED, True)
+            day_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            column.addWidget(day_label)
+
+            wrapper = QWidget()
+            wrapper.setLayout(column)
+            self.week_bars.addWidget(wrapper, 1)
+
+        if total == 0:
+            message = "Add some habits and your weekly insights will appear here."
+        elif daily_percentages[-1] == 100:
+            message = "Perfect day! You completed every habit today. Keep that momentum going!"
+        elif sum(daily_percentages) > 0:
+            average = round(sum(daily_percentages) / 7)
+            message = f"Your average completion over the last 7 days is {average}%. Keep building consistency!"
+        else:
+            message = "Your journey starts with one completed habit. Check one off today!"
+
+        self.insight_text.setText(message)
+
+    def switch_page(self, index):
+        self.pages.setCurrentIndex(index)
+        self.home_nav.setStyleSheet(
+            button_style(PURPLE_DARK if index == 0 else PANEL, TEXT)
+        )
+        self.stats_nav.setStyleSheet(
+            button_style(PURPLE_DARK if index == 1 else PANEL, TEXT)
+        )
+
+    def closeEvent(self, event):
+        save_data(self.data)
+        event.accept()
+
+
+def build(shell):
+    return HabitFlow(shell)
+
+
+# Standalone preview
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = build(None)
+    window.resize(480, 800)
+    window.show()
+    sys.exit(app.exec())
