@@ -1,0 +1,576 @@
+
+import sys
+import json
+import uuid
+from pathlib import Path
+from datetime import date, datetime, timedelta
+
+from PyQt6.QtCore import Qt, QDate
+from PyQt6.QtGui import QFont, QTextCharFormat, QColor
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QFrame, QScrollArea, QDialog, QLineEdit,
+    QComboBox, QMessageBox, QDateEdit, QTextEdit, QTimeEdit,
+    QCalendarWidget, QSizePolicy
+)
+
+APP_META = {
+    "id": "dayglow",
+    "name": "DayGlow",
+    "sub": "Calendar & Planner",
+    "icon": "notes"
+}
+
+BG = "#0b0912"
+PANEL = "#171321"
+PANEL2 = "#211a30"
+PURPLE = "#a78bfa"
+TEXT = "#f5f3ff"
+MUTED = "#9991aa"
+BORDER = "#302840"
+GREEN = "#4ade80"
+ORANGE = "#fb923c"
+BLUE = "#60a5fa"
+PINK = "#f472b6"
+
+DATA_FILE = Path.home() / ".gridos" / "dayglow_events.json"
+
+CATEGORIES = {
+    "Personal": PURPLE,
+    "Work": BLUE,
+    "Study": GREEN,
+    "Health": PINK,
+    "Other": ORANGE
+}
+
+
+def load_events():
+    try:
+        if DATA_FILE.exists():
+            data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+
+def save_events(events):
+    try:
+        DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+        DATA_FILE.write_text(
+            json.dumps(events, indent=2, ensure_ascii=False),
+            encoding="utf-8"
+        )
+    except Exception as e:
+        print("DayGlow save error:", e)
+
+
+def make_label(text, size=12, color=TEXT, bold=False):
+    w = QLabel(text)
+    w.setFont(QFont("Arial", size, QFont.Weight.Bold if bold else QFont.Weight.Normal))
+    w.setStyleSheet(f"color:{color}; background:transparent; border:none;")
+    return w
+
+
+def card_style():
+    return f"""
+        QFrame {{
+            background:{PANEL};
+            border:1px solid {BORDER};
+            border-radius:15px;
+        }}
+    """
+
+
+def button_style(bg=PURPLE, fg="#171321"):
+    return f"""
+        QPushButton {{
+            background:{bg};
+            color:{fg};
+            border:none;
+            border-radius:11px;
+            padding:10px 13px;
+            font-size:12px;
+            font-weight:bold;
+        }}
+        QPushButton:hover {{ background:#c4b5fd; }}
+    """
+
+
+class EventDialog(QDialog):
+    def __init__(self, parent=None, event=None, selected_date=None):
+        super().__init__(parent)
+        self.setWindowTitle("Event details")
+        self.setFixedWidth(345)
+
+        self.setStyleSheet(f"""
+            QDialog {{background:{BG}; color:{TEXT};}}
+            QLineEdit, QComboBox, QDateEdit, QTimeEdit, QTextEdit {{
+                background:{PANEL2};
+                color:{TEXT};
+                border:1px solid {BORDER};
+                border-radius:10px;
+                padding:10px;
+                font-size:12px;
+            }}
+            QComboBox QAbstractItemView {{
+                background:{PANEL2};
+                color:{TEXT};
+                selection-background-color:#50356f;
+            }}
+            QCalendarWidget QWidget {{
+                background:{PANEL};
+                color:{TEXT};
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(19, 19, 19, 19)
+        layout.setSpacing(10)
+
+        layout.addWidget(make_label("EVENT TITLE", 9, MUTED, True))
+        self.title_input = QLineEdit()
+        self.title_input.setPlaceholderText("What's happening?")
+        layout.addWidget(self.title_input)
+
+        layout.addWidget(make_label("NOTES", 9, MUTED, True))
+        self.notes_input = QTextEdit()
+        self.notes_input.setPlaceholderText("Add some details...")
+        self.notes_input.setFixedHeight(65)
+        layout.addWidget(self.notes_input)
+
+        layout.addWidget(make_label("DATE", 9, MUTED, True))
+        self.event_date = QDateEdit()
+        self.event_date.setCalendarPopup(True)
+        self.event_date.setDisplayFormat("dd MMM yyyy")
+        self.event_date.setDate(
+            QDate.fromString(selected_date or date.today().isoformat(), "yyyy-MM-dd")
+        )
+        layout.addWidget(self.event_date)
+
+        times = QHBoxLayout()
+        time_col = QVBoxLayout()
+        time_col.addWidget(make_label("START TIME", 9, MUTED, True))
+        self.start_time = QTimeEdit()
+        self.start_time.setDisplayFormat("hh:mm AP")
+        self.start_time.setTime(datetime.now().replace(second=0, microsecond=0).time())
+        time_col.addWidget(self.start_time)
+        times.addLayout(time_col)
+
+        end_col = QVBoxLayout()
+        end_col.addWidget(make_label("END TIME", 9, MUTED, True))
+        self.end_time = QTimeEdit()
+        self.end_time.setDisplayFormat("hh:mm AP")
+        self.end_time.setTime(self.start_time.time().addSecs(3600))
+        end_col.addWidget(self.end_time)
+        times.addLayout(end_col)
+        layout.addLayout(times)
+
+        layout.addWidget(make_label("CATEGORY", 9, MUTED, True))
+        self.category = QComboBox()
+        self.category.addItems(CATEGORIES.keys())
+        layout.addWidget(self.category)
+
+        if event:
+            self.title_input.setText(event.get("title", ""))
+            self.notes_input.setPlainText(event.get("notes", ""))
+            self.event_date.setDate(
+                QDate.fromString(event.get("date", ""), "yyyy-MM-dd")
+            )
+            self.start_time.setTime(
+                self.start_time.time().fromString(event.get("start", "09:00"), "HH:mm")
+            )
+            self.end_time.setTime(
+                self.end_time.time().fromString(event.get("end", "10:00"), "HH:mm")
+            )
+            self.category.setCurrentText(event.get("category", "Personal"))
+
+        actions = QHBoxLayout()
+        cancel = QPushButton("Cancel")
+        cancel.setStyleSheet(button_style(PANEL2, TEXT))
+        cancel.clicked.connect(self.reject)
+
+        save = QPushButton("Save event")
+        save.setStyleSheet(button_style())
+        save.clicked.connect(self.accept)
+
+        actions.addWidget(cancel)
+        actions.addWidget(save)
+        layout.addLayout(actions)
+
+    def values(self):
+        return {
+            "title": self.title_input.text().strip(),
+            "notes": self.notes_input.toPlainText().strip(),
+            "date": self.event_date.date().toString("yyyy-MM-dd"),
+            "start": self.start_time.time().toString("HH:mm"),
+            "end": self.end_time.time().toString("HH:mm"),
+            "category": self.category.currentText()
+        }
+
+
+class DayGlow(QWidget):
+    def __init__(self, shell=None):
+        super().__init__()
+        self.shell = shell
+        self.events = load_events()
+        self.selected_date = date.today().isoformat()
+
+        self.setObjectName("DayGlow")
+        self.setStyleSheet(f"""
+            QWidget#DayGlow {{
+                background:{BG};
+                color:{TEXT};
+                font-family:Arial;
+            }}
+            QScrollArea {{background:transparent; border:none;}}
+            QScrollBar:vertical {{
+                background:transparent;
+                width:5px;
+            }}
+            QScrollBar::handle:vertical {{
+                background:#51436b;
+                border-radius:2px;
+            }}
+        """)
+
+        self.build_ui()
+        self.refresh()
+
+    def build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(15, 10, 15, 10)
+        root.setSpacing(9)
+
+        if self.shell and hasattr(self.shell, "_app_header"):
+            try:
+                root.addWidget(self.shell._app_header("DayGlow", "Calendar & Planner"))
+            except Exception:
+                pass
+
+        header = QHBoxLayout()
+        title_area = QVBoxLayout()
+        title_area.setSpacing(2)
+        title_area.addWidget(make_label("DayGlow", 24, TEXT, True))
+        title_area.addWidget(make_label("YOUR LIFE, BEAUTIFULLY PLANNED.", 8, MUTED, True))
+        header.addLayout(title_area)
+        header.addStretch()
+
+        today_btn = QPushButton("Today")
+        today_btn.setStyleSheet(button_style(PANEL2, TEXT))
+        today_btn.clicked.connect(self.go_today)
+        header.addWidget(today_btn)
+        root.addLayout(header)
+
+        # Calendar card
+        calendar_card = QFrame()
+        calendar_card.setStyleSheet(card_style())
+        calendar_layout = QVBoxLayout(calendar_card)
+        calendar_layout.setContentsMargins(8, 8, 8, 8)
+        calendar_layout.setSpacing(5)
+
+        self.calendar = QCalendarWidget()
+        self.calendar.setGridVisible(False)
+        self.calendar.setVerticalHeaderFormat(
+            QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader
+        )
+        self.calendar.setFirstDayOfWeek(Qt.DayOfWeek.Monday)
+        self.calendar.setSelectedDate(QDate.currentDate())
+        self.calendar.setMinimumHeight(250)
+        self.calendar.setStyleSheet(f"""
+            QCalendarWidget QWidget {{
+                background:{PANEL};
+                color:{TEXT};
+            }}
+            QCalendarWidget QToolButton {{
+                color:{TEXT};
+                background:{PANEL};
+                border:none;
+                padding:8px;
+                font-size:13px;
+                font-weight:bold;
+            }}
+            QCalendarWidget QToolButton:hover {{
+                background:{PANEL2};
+                border-radius:8px;
+            }}
+            QCalendarWidget QMenu {{
+                background:{PANEL2};
+                color:{TEXT};
+            }}
+            QCalendarWidget QSpinBox {{
+                background:{PANEL2};
+                color:{TEXT};
+                border:none;
+            }}
+            QCalendarWidget QAbstractItemView {{
+                background:{PANEL};
+                color:{TEXT};
+                selection-background-color:#7c3aed;
+                selection-color:white;
+                outline:0;
+            }}
+        """)
+
+        calendar_layout.addWidget(self.calendar)
+        self.calendar.selectionChanged.connect(self.date_changed)
+        self.calendar.currentPageChanged.connect(lambda y, m: self.mark_dates())
+        root.addWidget(calendar_card)
+
+        # Selected day
+        day_header = QHBoxLayout()
+        self.selected_label = make_label("TODAY", 15, TEXT, True)
+        day_header.addWidget(self.selected_label)
+        day_header.addStretch()
+
+        add = QPushButton("+ Add event")
+        add.setStyleSheet(button_style())
+        add.clicked.connect(self.add_event)
+        day_header.addWidget(add)
+        root.addLayout(day_header)
+
+        # Agenda list
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+
+        self.agenda_widget = QWidget()
+        self.agenda_layout = QVBoxLayout(self.agenda_widget)
+        self.agenda_layout.setContentsMargins(0, 0, 3, 0)
+        self.agenda_layout.setSpacing(8)
+        self.agenda_layout.addStretch()
+
+        self.scroll.setWidget(self.agenda_widget)
+        root.addWidget(self.scroll, 1)
+
+        self.empty = make_label(
+            "Nothing planned for this day.\nEnjoy the breathing space ✨",
+            12, MUTED
+        )
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.empty)
+
+        # Footer summary
+        footer = QFrame()
+        footer.setStyleSheet(card_style())
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(12, 9, 12, 9)
+
+        self.event_count = make_label("0 EVENTS", 10, MUTED, True)
+        self.upcoming_count = make_label("0 UPCOMING", 10, PURPLE, True)
+
+        footer_layout.addWidget(self.event_count)
+        footer_layout.addStretch()
+        footer_layout.addWidget(self.upcoming_count)
+        root.addWidget(footer)
+
+    def go_today(self):
+        self.calendar.setSelectedDate(QDate.currentDate())
+        self.calendar.showToday()
+        self.refresh()
+
+    def date_changed(self):
+        qdate = self.calendar.selectedDate()
+        self.selected_date = qdate.toString("yyyy-MM-dd")
+        self.refresh()
+
+    def day_events(self, key):
+        return sorted(
+            [e for e in self.events if e.get("date") == key],
+            key=lambda e: e.get("start", "23:59")
+        )
+
+    def add_event(self):
+        dialog = EventDialog(self, selected_date=self.selected_date)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        values = dialog.values()
+        if not values["title"]:
+            QMessageBox.information(self, "DayGlow", "Please enter an event title.")
+            return
+
+        if values["end"] <= values["start"]:
+            QMessageBox.information(
+                self, "DayGlow",
+                "The end time must be later than the start time."
+            )
+            return
+
+        self.events.append({"id": str(uuid.uuid4()), **values})
+        self.save()
+        self.refresh()
+
+    def edit_event(self, event):
+        dialog = EventDialog(self, event)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        values = dialog.values()
+        if not values["title"]:
+            QMessageBox.information(self, "DayGlow", "Please enter an event title.")
+            return
+
+        if values["end"] <= values["start"]:
+            QMessageBox.information(
+                self, "DayGlow",
+                "The end time must be later than the start time."
+            )
+            return
+
+        event.update(values)
+        self.save()
+        self.refresh()
+
+    def delete_event(self, event):
+        answer = QMessageBox.question(
+            self,
+            "Delete event",
+            f"Delete '{event.get('title', 'this event')}'?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+
+        if answer == QMessageBox.StandardButton.Yes:
+            self.events.remove(event)
+            self.save()
+            self.refresh()
+
+    def make_event_card(self, event):
+        category = event.get("category", "Personal")
+        color = CATEGORIES.get(category, PURPLE)
+
+        card = QFrame()
+        card.setStyleSheet(card_style())
+        row = QHBoxLayout(card)
+        row.setContentsMargins(11, 10, 9, 10)
+        row.setSpacing(9)
+
+        stripe = QFrame()
+        stripe.setFixedWidth(4)
+        stripe.setStyleSheet(f"background:{color}; border:none; border-radius:2px;")
+        row.addWidget(stripe)
+
+        details = QVBoxLayout()
+        details.setSpacing(4)
+
+        details.addWidget(make_label(
+            event.get("title", "Untitled event"), 12, TEXT, True
+        ))
+
+        start = event.get("start", "09:00")
+        end = event.get("end", "10:00")
+        try:
+            time_text = (
+                datetime.strptime(start, "%H:%M").strftime("%I:%M %p")
+                + " – "
+                + datetime.strptime(end, "%H:%M").strftime("%I:%M %p")
+            )
+        except Exception:
+            time_text = f"{start} – {end}"
+
+        details.addWidget(make_label(time_text, 10, MUTED))
+        details.addWidget(make_label(category.upper(), 8, color, True))
+
+        notes = event.get("notes", "")
+        if notes:
+            note = make_label(notes, 9, MUTED)
+            note.setWordWrap(True)
+            details.addWidget(note)
+
+        row.addLayout(details, 1)
+
+        edit = QPushButton("✎")
+        edit.setFixedSize(28, 28)
+        edit.setStyleSheet(button_style(PANEL2, TEXT))
+        edit.clicked.connect(
+            lambda checked=False, e=event: self.edit_event(e)
+        )
+
+        delete = QPushButton("×")
+        delete.setFixedSize(28, 28)
+        delete.setStyleSheet(button_style(PANEL2, RED))
+        delete.clicked.connect(
+            lambda checked=False, e=event: self.delete_event(e)
+        )
+
+        actions = QVBoxLayout()
+        actions.addWidget(edit)
+        actions.addWidget(delete)
+        row.addLayout(actions)
+
+        return card
+
+    def refresh(self):
+        selected = date.fromisoformat(self.selected_date)
+        self.selected_label.setText(
+            selected.strftime("%A, %d %B").upper()
+        )
+
+        while self.agenda_layout.count() > 1:
+            item = self.agenda_layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        events = self.day_events(self.selected_date)
+        self.empty.setVisible(not events)
+
+        for event in events:
+            self.agenda_layout.insertWidget(
+                self.agenda_layout.count() - 1,
+                self.make_event_card(event)
+            )
+
+        total = len(events)
+        today = date.today().isoformat()
+        upcoming = sum(
+            e.get("date", "") >= today
+            for e in self.events
+        )
+
+        self.event_count.setText(f"{total} EVENT{'S' if total != 1 else ''}")
+        self.upcoming_count.setText(f"{upcoming} UPCOMING")
+
+        self.mark_dates()
+
+    def mark_dates(self):
+        # Clear old event markers, then mark dates containing events.
+        for day in range(1, 32):
+            qdate = QDate(self.calendar.yearShown(), self.calendar.monthShown(), day)
+            if not qdate.isValid():
+                continue
+            self.calendar.setDateTextFormat(qdate, QTextCharFormat())
+
+        for event in self.events:
+            qdate = QDate.fromString(event.get("date", ""), "yyyy-MM-dd")
+            if not qdate.isValid():
+                continue
+
+            if (qdate.year(), qdate.month()) != (
+                self.calendar.yearShown(), self.calendar.monthShown()
+            ):
+                continue
+
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(PURPLE))
+            fmt.setFontWeight(QFont.Weight.Bold)
+            self.calendar.setDateTextFormat(qdate, fmt)
+
+    def save(self):
+        save_events(self.events)
+
+    def closeEvent(self, event):
+        self.save()
+        event.accept()
+
+
+def build(shell):
+    return DayGlow(shell)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = build(None)
+    window.resize(480, 800)
+    window.show()
+    sys.exit(app.exec())
