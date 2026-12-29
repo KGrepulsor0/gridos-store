@@ -1,0 +1,753 @@
+
+import sys
+import json
+import uuid
+from pathlib import Path
+from datetime import datetime
+
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QFont, QKeySequence, QShortcut
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QLineEdit, QPlainTextEdit,
+    QFrame, QStackedWidget, QScrollArea, QMessageBox,
+    QComboBox
+)
+
+
+APP_META = {
+    "id": "inknest",
+    "name": "InkNest",
+    "sub": "Notes & Scratchpad",
+    "icon": "notes"
+}
+
+BG = "#090711"
+CARD = "#151020"
+CARD2 = "#1D152B"
+PURPLE = "#A855F7"
+LIGHT = "#C084FC"
+TEXT = "#F5F3FF"
+MUTED = "#9389A8"
+BORDER = "#302440"
+GREEN = "#4ADE80"
+
+DATA_DIR = Path.home() / ".gridos"
+DATA_FILE = DATA_DIR / "inknest_notes.json"
+
+NOTE_COLORS = {
+    "Purple": "#A855F7",
+    "Blue": "#60A5FA",
+    "Pink": "#F472B6",
+    "Green": "#4ADE80",
+    "Orange": "#FB923C",
+    "Default": "#665477",
+}
+
+
+def now_string():
+    return datetime.now().strftime("%d %b %Y • %I:%M %p")
+
+
+def load_notes():
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+            return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_notes(notes):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = DATA_FILE.with_suffix(".tmp")
+
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(notes, file, indent=2, ensure_ascii=False)
+
+    temporary.replace(DATA_FILE)
+
+
+class InkNest(QWidget):
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.notes = load_notes()
+        self.current_id = None
+        self.loading_editor = False
+
+        self.autosave_timer = QTimer(self)
+        self.autosave_timer.setSingleShot(True)
+        self.autosave_timer.setInterval(500)
+        self.autosave_timer.timeout.connect(self.save_current)
+
+        self.setStyleSheet(f"""
+            QWidget {{
+                background: {BG};
+                color: {TEXT};
+                font-family: 'Segoe UI';
+            }}
+            QLabel {{
+                background: transparent;
+            }}
+            QPushButton {{
+                border: none;
+                border-radius: 12px;
+                padding: 10px;
+                font-size: 12px;
+                font-weight: 800;
+            }}
+            QLineEdit, QPlainTextEdit, QComboBox {{
+                background: {CARD2};
+                color: {TEXT};
+                border: 1px solid {BORDER};
+                border-radius: 12px;
+                padding: 10px;
+                selection-background-color: {PURPLE};
+            }}
+            QScrollArea {{
+                border: none;
+                background: transparent;
+            }}
+            QScrollBar:vertical {{
+                background: transparent;
+                width: 5px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: #59416F;
+                border-radius: 2px;
+            }}
+        """)
+
+        self.build_ui()
+        self.refresh_notes()
+        self.add_shortcuts()
+
+    def build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 14, 18, 15)
+        root.setSpacing(12)
+
+        # Header
+        header = QHBoxLayout()
+        branding = QVBoxLayout()
+        branding.setSpacing(2)
+
+        title = QLabel("INKNEST")
+        title.setStyleSheet(
+            "font-size: 25px; font-weight: 900; letter-spacing: 3px;"
+        )
+
+        subtitle = QLabel("YOUR THOUGHTS. YOUR SPACE.")
+        subtitle.setStyleSheet(
+            f"font-size: 9px; color: {MUTED}; letter-spacing: 1.8px;"
+        )
+
+        branding.addWidget(title)
+        branding.addWidget(subtitle)
+        header.addLayout(branding)
+        header.addStretch()
+
+        logo = QLabel("✎")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setFixedSize(44, 44)
+        logo.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; "
+            "border-radius: 14px; font-size: 25px;"
+        )
+        header.addWidget(logo)
+        root.addLayout(header)
+
+        self.pages = QStackedWidget()
+        root.addWidget(self.pages, 1)
+
+        self.pages.addWidget(self.make_home_page())
+        self.pages.addWidget(self.make_editor_page())
+
+        self.show_home()
+
+    def panel(self):
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background: {CARD};
+                border: 1px solid {BORDER};
+                border-radius: 17px;
+            }}
+        """)
+        return card
+
+    def make_home_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        # Welcome card
+        welcome = self.panel()
+        box = QVBoxLayout(welcome)
+        box.setContentsMargins(16, 15, 16, 15)
+        box.setSpacing(5)
+
+        hello = QLabel("A LITTLE SPACE FOR BIG IDEAS.")
+        hello.setStyleSheet(
+            f"font-size: 15px; font-weight: 900; color: {LIGHT};"
+        )
+
+        self.note_count = QLabel("0 notes saved")
+        self.note_count.setStyleSheet(
+            f"font-size: 10px; color: {MUTED};"
+        )
+
+        box.addWidget(hello)
+        box.addWidget(self.note_count)
+        layout.addWidget(welcome)
+
+        # Search
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("⌕   Search your notes...")
+        self.search.setMinimumHeight(44)
+        self.search.textChanged.connect(self.refresh_notes)
+        layout.addWidget(self.search)
+
+        # Section heading
+        heading = QHBoxLayout()
+
+        label = QLabel("YOUR NOTES")
+        label.setStyleSheet(
+            "font-size: 12px; font-weight: 900; letter-spacing: 1.5px;"
+        )
+
+        heading.addWidget(label)
+        heading.addStretch()
+
+        self.sort_label = QLabel("PINNED FIRST")
+        self.sort_label.setStyleSheet(
+            f"font-size: 9px; color: {MUTED};"
+        )
+        heading.addWidget(self.sort_label)
+
+        layout.addLayout(heading)
+
+        # Note list
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        self.note_container = QWidget()
+        self.note_layout = QVBoxLayout(self.note_container)
+        self.note_layout.setContentsMargins(0, 0, 3, 0)
+        self.note_layout.setSpacing(9)
+
+        self.scroll.setWidget(self.note_container)
+        layout.addWidget(self.scroll, 1)
+
+        # New note button
+        new_button = QPushButton("＋   CREATE NEW NOTE")
+        new_button.setMinimumHeight(50)
+        new_button.setStyleSheet(
+            f"background: {PURPLE}; color: white; font-size: 14px;"
+        )
+        new_button.clicked.connect(self.new_note)
+        layout.addWidget(new_button)
+
+        return page
+
+    def make_editor_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(11)
+
+        # Editor toolbar
+        toolbar = QHBoxLayout()
+
+        back = QPushButton("←  NOTES")
+        back.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT};"
+        )
+        back.clicked.connect(self.show_home)
+        toolbar.addWidget(back)
+
+        toolbar.addStretch()
+
+        self.save_status = QLabel("SAVED")
+        self.save_status.setStyleSheet(
+            f"font-size: 9px; color: {GREEN}; font-weight: 900;"
+        )
+        toolbar.addWidget(self.save_status)
+
+        layout.addLayout(toolbar)
+
+        # Title
+        self.title_input = QLineEdit()
+        self.title_input.setPlaceholderText("Give your note a title...")
+        self.title_input.setStyleSheet(f"""
+            QLineEdit {{
+                background: transparent;
+                border: none;
+                border-bottom: 1px solid {BORDER};
+                border-radius: 0px;
+                padding: 9px 3px;
+                color: {TEXT};
+                font-size: 23px;
+                font-weight: 900;
+            }}
+        """)
+        self.title_input.textChanged.connect(self.content_changed)
+        layout.addWidget(self.title_input)
+
+        # Note metadata
+        meta = QHBoxLayout()
+
+        self.date_label = QLabel("")
+        self.date_label.setStyleSheet(
+            f"font-size: 9px; color: {MUTED};"
+        )
+        meta.addWidget(self.date_label)
+        meta.addStretch()
+
+        self.color_combo = QComboBox()
+        self.color_combo.addItems(NOTE_COLORS.keys())
+        self.color_combo.setMaximumWidth(105)
+        self.color_combo.currentTextChanged.connect(
+            self.content_changed
+        )
+        meta.addWidget(self.color_combo)
+
+        layout.addLayout(meta)
+
+        # Writing area
+        editor_card = self.panel()
+        editor_layout = QVBoxLayout(editor_card)
+        editor_layout.setContentsMargins(5, 5, 5, 5)
+
+        self.body_input = QPlainTextEdit()
+        self.body_input.setPlaceholderText(
+            "Start writing...\n\n"
+            "Ideas, reminders, plans, random thoughts...\n"
+            "Let it all out."
+        )
+        self.body_input.setStyleSheet(f"""
+            QPlainTextEdit {{
+                background: transparent;
+                border: none;
+                color: {TEXT};
+                font-size: 14px;
+                padding: 12px;
+                selection-background-color: {PURPLE};
+            }}
+        """)
+        self.body_input.textChanged.connect(self.content_changed)
+        editor_layout.addWidget(self.body_input)
+
+        layout.addWidget(editor_card, 1)
+
+        # Word count
+        self.word_count = QLabel("0 words • 0 characters")
+        self.word_count.setStyleSheet(
+            f"font-size: 9px; color: {MUTED};"
+        )
+        layout.addWidget(self.word_count)
+
+        # Editor actions
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+
+        self.pin_button = QPushButton("☆  PIN")
+        self.pin_button.setMinimumHeight(43)
+        self.pin_button.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; "
+            f"border: 1px solid {BORDER};"
+        )
+        self.pin_button.clicked.connect(self.toggle_pin)
+
+        copy_button = QPushButton("COPY")
+        copy_button.setMinimumHeight(43)
+        copy_button.setStyleSheet(
+            f"background: {CARD2}; color: {TEXT}; "
+            f"border: 1px solid {BORDER};"
+        )
+        copy_button.clicked.connect(self.copy_note)
+
+        self.delete_button = QPushButton("DELETE")
+        self.delete_button.setMinimumHeight(43)
+        self.delete_button.setStyleSheet(
+            f"background: #321824; color: {RED};"
+        )
+        self.delete_button.clicked.connect(self.delete_current)
+
+        actions.addWidget(self.pin_button)
+        actions.addWidget(copy_button)
+        actions.addWidget(self.delete_button)
+        layout.addLayout(actions)
+
+        return page
+
+    # SHORTCUTS
+
+    def add_shortcuts(self):
+        self.shortcuts = []
+
+        for key, callback in [
+            ("Ctrl+N", self.new_note),
+            ("Ctrl+S", self.save_current),
+            ("Escape", self.show_home),
+        ]:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(callback)
+            self.shortcuts.append(shortcut)
+
+    # HOME / LIST
+
+    def show_home(self):
+        self.save_current()
+        self.pages.setCurrentIndex(0)
+        self.refresh_notes()
+
+    def refresh_notes(self, *args):
+        if not hasattr(self, "note_layout"):
+            return
+
+        while self.note_layout.count():
+            item = self.note_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        query = self.search.text().strip().lower()
+        visible = []
+
+        ordered = sorted(
+            self.notes,
+            key=lambda n: (
+                not n.get("pinned", False),
+                n.get("updated", "")
+            ),
+            reverse=False
+        )
+
+        for note in ordered:
+            searchable = (
+                note.get("title", "") + " " +
+                note.get("body", "")
+            ).lower()
+
+            if query and query not in searchable:
+                continue
+
+            visible.append(note)
+
+        self.note_count.setText(
+            f"{len(self.notes)} notes saved  •  "
+            f"{sum(1 for n in self.notes if n.get('pinned'))} pinned"
+        )
+
+        if not visible:
+            message = (
+                "No matching notes found."
+                if query else
+                "Your nest is empty.\n\nCreate your first note!"
+            )
+
+            empty = QLabel(message)
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty.setStyleSheet(
+                f"color: {MUTED}; font-size: 12px; padding: 35px;"
+            )
+            self.note_layout.addWidget(empty)
+            self.note_layout.addStretch()
+            return
+
+        for note in visible:
+            self.add_note_card(note)
+
+        self.note_layout.addStretch()
+
+    def add_note_card(self, note):
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background: {CARD};
+                border: 1px solid {BORDER};
+                border-radius: 15px;
+            }}
+            QFrame:hover {{
+                border: 1px solid {PURPLE};
+                background: {CARD2};
+            }}
+        """)
+
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(12, 11, 12, 11)
+        layout.setSpacing(10)
+
+        accent = QFrame()
+        color = NOTE_COLORS.get(note.get("color", "Default"), PURPLE)
+        accent.setFixedWidth(4)
+        accent.setStyleSheet(
+            f"background: {color}; border-radius: 2px;"
+        )
+        layout.addWidget(accent)
+
+        details = QVBoxLayout()
+        details.setSpacing(5)
+
+        title_text = note.get("title", "").strip() or "Untitled Note"
+
+        title = QLabel(
+            ("★  " if note.get("pinned") else "") + title_text
+        )
+        title.setStyleSheet(
+            f"font-size: 13px; font-weight: 900; color: {TEXT};"
+            "border: none;"
+        )
+
+        preview = note.get("body", "").replace("\n", " ").strip()
+        if not preview:
+            preview = "No additional text"
+
+        if len(preview) > 85:
+            preview = preview[:85] + "..."
+
+        preview_label = QLabel(preview)
+        preview_label.setWordWrap(True)
+        preview_label.setStyleSheet(
+            f"font-size: 10px; color: {MUTED}; border: none;"
+        )
+
+        date = QLabel(note.get("updated", ""))
+        date.setStyleSheet(
+            f"font-size: 9px; color: {LIGHT}; border: none;"
+        )
+
+        details.addWidget(title)
+        details.addWidget(preview_label)
+        details.addWidget(date)
+
+        layout.addLayout(details, 1)
+
+        open_button = QPushButton("›")
+        open_button.setFixedSize(32, 38)
+        open_button.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; font-size: 22px;"
+        )
+        open_button.clicked.connect(
+            lambda checked=False, nid=note["id"]: self.open_note(nid)
+        )
+
+        layout.addWidget(open_button)
+
+        card.mousePressEvent = (
+            lambda event, nid=note["id"]: self.open_note(nid)
+        )
+
+        self.note_layout.addWidget(card)
+
+    # CREATE / OPEN
+
+    def new_note(self):
+        note = {
+            "id": str(uuid.uuid4()),
+            "title": "",
+            "body": "",
+            "color": "Purple",
+            "pinned": False,
+            "created": now_string(),
+            "updated": now_string()
+        }
+
+        self.notes.insert(0, note)
+        self.current_id = note["id"]
+
+        self.load_into_editor(note)
+        self.pages.setCurrentIndex(1)
+        self.title_input.setFocus()
+
+        save_notes(self.notes)
+
+    def open_note(self, note_id):
+        self.save_current()
+
+        note = self.find_note(note_id)
+        if not note:
+            return
+
+        self.current_id = note_id
+        self.load_into_editor(note)
+        self.pages.setCurrentIndex(1)
+
+    def find_note(self, note_id):
+        for note in self.notes:
+            if note["id"] == note_id:
+                return note
+        return None
+
+    def load_into_editor(self, note):
+        self.loading_editor = True
+
+        self.title_input.setText(note.get("title", ""))
+        self.body_input.setPlainText(note.get("body", ""))
+
+        color = note.get("color", "Purple")
+        index = self.color_combo.findText(color)
+        self.color_combo.setCurrentIndex(max(0, index))
+
+        self.date_label.setText(
+            "CREATED  " + note.get("created", "")
+        )
+
+        self.update_pin_button(note)
+        self.update_word_count()
+
+        self.loading_editor = False
+        self.save_status.setText("SAVED")
+
+    # AUTOSAVE
+
+    def content_changed(self, *args):
+        if self.loading_editor or not self.current_id:
+            return
+
+        self.save_status.setText("EDITING...")
+        self.save_status.setStyleSheet(
+            f"font-size: 9px; color: {LIGHT}; font-weight: 900;"
+        )
+
+        self.update_word_count()
+        self.autosave_timer.start()
+
+    def save_current(self):
+        self.autosave_timer.stop()
+
+        if not self.current_id:
+            return
+
+        note = self.find_note(self.current_id)
+        if not note:
+            return
+
+        note["title"] = self.title_input.text().strip()
+        note["body"] = self.body_input.toPlainText()
+        note["color"] = self.color_combo.currentText()
+        note["updated"] = now_string()
+
+        save_notes(self.notes)
+
+        self.save_status.setText("✓ SAVED")
+        self.save_status.setStyleSheet(
+            f"font-size: 9px; color: {GREEN}; font-weight: 900;"
+        )
+
+        if self.pages.currentIndex() == 0:
+            self.refresh_notes()
+
+    def update_word_count(self):
+        if not hasattr(self, "body_input"):
+            return
+
+        body = self.body_input.toPlainText()
+        words = len(body.split())
+        chars = len(body)
+
+        self.word_count.setText(
+            f"{words} words  •  {chars} characters"
+        )
+
+    # PINNING
+
+    def update_pin_button(self, note):
+        if note.get("pinned"):
+            self.pin_button.setText("★  PINNED")
+            self.pin_button.setStyleSheet(
+                f"background: #302044; color: {LIGHT};"
+            )
+        else:
+            self.pin_button.setText("☆  PIN")
+            self.pin_button.setStyleSheet(
+                f"background: {CARD2}; color: {LIGHT}; "
+                f"border: 1px solid {BORDER};"
+            )
+
+    def toggle_pin(self):
+        if not self.current_id:
+            return
+
+        self.save_current()
+        note = self.find_note(self.current_id)
+
+        if not note:
+            return
+
+        note["pinned"] = not note.get("pinned", False)
+        note["updated"] = now_string()
+
+        save_notes(self.notes)
+        self.update_pin_button(note)
+        self.refresh_notes()
+
+    # OTHER ACTIONS
+
+    def copy_note(self):
+        if not self.current_id:
+            return
+
+        self.save_current()
+
+        content = (
+            self.title_input.text() + "\n\n" +
+            self.body_input.toPlainText()
+        )
+
+        QApplication.clipboard().setText(content)
+        self.save_status.setText("COPIED!")
+
+    def delete_current(self):
+        if not self.current_id:
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Delete Note",
+            "Are you sure you want to delete this note?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.No
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        self.autosave_timer.stop()
+
+        self.notes = [
+            n for n in self.notes
+            if n["id"] != self.current_id
+        ]
+
+        save_notes(self.notes)
+        self.current_id = None
+
+        self.show_home()
+
+    def closeEvent(self, event):
+        self.save_current()
+        super().closeEvent(event)
+
+
+def build(shell):
+    return InkNest()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setApplicationName("InkNest")
+
+    window = build(None)
+    window.resize(480, 800)
+    window.setMinimumSize(360, 600)
+    window.setWindowTitle("InkNest")
+    window.show()
+
+    sys.exit(app.exec())
