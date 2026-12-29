@@ -1,0 +1,1022 @@
+
+import sys
+import time
+import json
+import os
+from pathlib import Path
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QFont, QKeySequence, QShortcut
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QFrame, QScrollArea, QStackedWidget,
+    QLineEdit, QDialog, QTimeEdit, QCheckBox, QMessageBox,
+    QComboBox, QGridLayout, QSizePolicy
+)
+
+
+APP_META = {
+    "id": "chronopulse",
+    "name": "ChronoPulse",
+    "sub": "Stopwatch & Alarms",
+    "icon": "clock"
+}
+
+BG = "#090711"
+CARD = "#151020"
+CARD2 = "#1D152B"
+PURPLE = "#A855F7"
+LIGHT = "#C084FC"
+TEXT = "#F5F3FF"
+MUTED = "#9389A8"
+BORDER = "#302440"
+GREEN = "#4ADE80"
+RED = "#FB7185"
+
+APP_DIR = Path.home() / ".gridos"
+DATA_FILE = APP_DIR / "chronopulse_alarms.json"
+
+CITIES = [
+    ("New York", "America/New_York"),
+    ("London", "Europe/London"),
+    ("Paris", "Europe/Paris"),
+    ("Dubai", "Asia/Dubai"),
+    ("Mumbai", "Asia/Kolkata"),
+    ("Tokyo", "Asia/Tokyo"),
+    ("Singapore", "Asia/Singapore"),
+    ("Sydney", "Australia/Sydney"),
+]
+
+
+def fmt_time(seconds):
+    ms = int(max(0, seconds) * 1000)
+    h = ms // 3600000
+    m = (ms // 60000) % 60
+    s = (ms // 1000) % 60
+    milli = ms % 1000
+    return f"{h:02}:{m:02}:{s:02}.{milli:03}"
+
+
+def load_alarms():
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_alarms(alarms):
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    temp = DATA_FILE.with_suffix(".tmp")
+    with open(temp, "w", encoding="utf-8") as f:
+        json.dump(alarms, f, indent=2)
+    os.replace(temp, DATA_FILE)
+
+
+class Panel(QFrame):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet(f"""
+            QFrame {{
+                background: {CARD};
+                border: 1px solid {BORDER};
+                border-radius: 18px;
+            }}
+        """)
+
+
+class AlarmDialog(QDialog):
+    def __init__(self, parent=None, alarm=None):
+        super().__init__(parent)
+        self.setWindowTitle("Alarm Settings")
+        self.setModal(True)
+        self.setMinimumWidth(310)
+        self.alarm = alarm or {}
+
+        self.setStyleSheet(f"""
+            QDialog {{ background: {BG}; color: {TEXT}; }}
+            QLabel {{ color: {TEXT}; background: transparent; }}
+            QLineEdit, QTimeEdit {{
+                background: {CARD2};
+                border: 1px solid {BORDER};
+                border-radius: 10px;
+                padding: 10px;
+                color: {TEXT};
+                font-size: 14px;
+            }}
+            QCheckBox {{ color: {TEXT}; spacing: 8px; }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(13)
+        layout.setContentsMargins(20, 20, 20, 20)
+
+        heading = QLabel("CREATE ALARM" if not alarm else "EDIT ALARM")
+        heading.setStyleSheet(
+            f"font-size: 19px; font-weight: 900; color: {LIGHT};"
+        )
+        layout.addWidget(heading)
+
+        layout.addWidget(QLabel("ALARM TIME"))
+        self.time_edit = QTimeEdit()
+        self.time_edit.setDisplayFormat("hh:mm AP")
+        self.time_edit.setTime(
+            datetime.strptime(alarm["time"], "%H:%M").time()
+            if alarm else datetime.now().replace(
+                second=0, microsecond=0
+            ).time()
+        )
+        layout.addWidget(self.time_edit)
+
+        layout.addWidget(QLabel("ALARM LABEL"))
+        self.label_edit = QLineEdit()
+        self.label_edit.setPlaceholderText("e.g. Wake up, Study...")
+        self.label_edit.setText(self.alarm.get("label", "Alarm"))
+        layout.addWidget(self.label_edit)
+
+        layout.addWidget(QLabel("REPEAT"))
+        days_layout = QGridLayout()
+        self.days = []
+        day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        old_days = self.alarm.get("days", [])
+
+        for i, day in enumerate(day_names):
+            check = QCheckBox(day)
+            check.setChecked(i in old_days)
+            self.days.append(check)
+            days_layout.addWidget(check, i // 4, i % 4)
+
+        layout.addLayout(days_layout)
+
+        buttons = QHBoxLayout()
+        cancel = QPushButton("Cancel")
+        cancel.setStyleSheet(
+            f"background: {CARD2}; color: {TEXT};"
+        )
+        cancel.clicked.connect(self.reject)
+
+        save = QPushButton("Save Alarm")
+        save.setStyleSheet(
+            f"background: {PURPLE}; color: white;"
+        )
+        save.clicked.connect(self.accept)
+
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+
+    def get_data(self):
+        selected_days = [
+            i for i, check in enumerate(self.days) if check.isChecked()
+        ]
+        return {
+            "time": self.time_edit.time().toString("HH:mm"),
+            "label": self.label_edit.text().strip() or "Alarm",
+            "days": selected_days,
+            "enabled": True,
+            "last_trigger": self.alarm.get("last_trigger", "")
+        }
+
+
+class ChronoPulse(QWidget):
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.alarms = load_alarms()
+
+        self.running = False
+        self.elapsed_before = 0.0
+        self.started_at = None
+        self.laps = []
+        self.last_alarm_check = set()
+        self.active_alarm = None
+
+        self.world_widgets = []
+
+        self.setStyleSheet(f"""
+            QWidget {{
+                background: {BG};
+                color: {TEXT};
+                font-family: 'Segoe UI';
+            }}
+            QLabel {{ background: transparent; }}
+            QPushButton {{
+                border: none;
+                border-radius: 12px;
+                padding: 10px;
+                font-weight: 800;
+                font-size: 12px;
+            }}
+            QScrollArea {{
+                border: none;
+                background: transparent;
+            }}
+        """)
+
+        self.build_ui()
+
+        self.tick = QTimer(self)
+        self.tick.timeout.connect(self.update_all)
+        self.tick.start(40)
+
+        self.update_all()
+        self.refresh_alarms()
+        self.add_shortcuts()
+
+    def build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 14, 18, 14)
+        root.setSpacing(12)
+
+        # Header
+        header = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+
+        title = QLabel("CHRONOPULSE")
+        title.setStyleSheet(
+            "font-size: 23px; font-weight: 900; letter-spacing: 2px;"
+        )
+
+        subtitle = QLabel("YOUR TIME. YOUR CONTROL.")
+        subtitle.setStyleSheet(
+            f"font-size: 9px; color: {MUTED}; letter-spacing: 2px;"
+        )
+
+        title_box.addWidget(title)
+        title_box.addWidget(subtitle)
+        header.addLayout(title_box)
+        header.addStretch()
+
+        self.header_clock = QLabel("--:--")
+        self.header_clock.setStyleSheet(
+            f"font-size: 16px; font-weight: 900; color: {LIGHT};"
+        )
+        header.addWidget(self.header_clock)
+        root.addLayout(header)
+
+        # Tabs
+        tabs = QHBoxLayout()
+        tabs.setSpacing(7)
+
+        self.tab_buttons = []
+        for index, name in enumerate(["STOPWATCH", "ALARMS", "WORLD"]):
+            btn = QPushButton(name)
+            btn.setMinimumHeight(39)
+            btn.clicked.connect(
+                lambda checked=False, i=index: self.switch_tab(i)
+            )
+            self.tab_buttons.append(btn)
+            tabs.addWidget(btn)
+
+        root.addLayout(tabs)
+
+        self.pages = QStackedWidget()
+        root.addWidget(self.pages, 1)
+
+        self.pages.addWidget(self.make_stopwatch_page())
+        self.pages.addWidget(self.make_alarms_page())
+        self.pages.addWidget(self.make_world_page())
+
+        self.switch_tab(0)
+
+    def make_stopwatch_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        card = Panel()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(14, 24, 14, 22)
+        card_layout.setSpacing(13)
+
+        icon = QLabel("◉")
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setStyleSheet(f"font-size: 28px; color: {LIGHT};")
+        card_layout.addWidget(icon)
+
+        self.stopwatch_display = QLabel("00:00:00.000")
+        self.stopwatch_display.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stopwatch_display.setStyleSheet(
+            "font-size: 32px; font-weight: 900; letter-spacing: 1px;"
+        )
+        card_layout.addWidget(self.stopwatch_display)
+
+        self.stopwatch_status = QLabel("READY WHEN YOU ARE")
+        self.stopwatch_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stopwatch_status.setStyleSheet(
+            f"font-size: 9px; color: {LIGHT}; letter-spacing: 2px;"
+        )
+        card_layout.addWidget(self.stopwatch_status)
+        layout.addWidget(card)
+
+        stats = QHBoxLayout()
+        self.lap_count = self.stat_card("LAPS", "00")
+        self.best_lap = self.stat_card("BEST LAP", "--:--")
+        self.last_lap = self.stat_card("LAST LAP", "--:--")
+
+        stats.addWidget(self.lap_count)
+        stats.addWidget(self.best_lap)
+        stats.addWidget(self.last_lap)
+        layout.addLayout(stats)
+
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+
+        self.lap_btn = QPushButton("+ LAP")
+        self.lap_btn.setMinimumHeight(50)
+        self.lap_btn.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; border: 1px solid {BORDER};"
+        )
+        self.lap_btn.clicked.connect(self.add_lap)
+
+        self.start_btn = QPushButton("▶ START")
+        self.start_btn.setMinimumHeight(50)
+        self.start_btn.setStyleSheet(
+            f"background: {PURPLE}; color: white; font-size: 14px;"
+        )
+        self.start_btn.clicked.connect(self.toggle_stopwatch)
+
+        self.reset_btn = QPushButton("↻")
+        self.reset_btn.setMinimumSize(50, 50)
+        self.reset_btn.setStyleSheet(
+            f"background: {CARD2}; color: {TEXT}; font-size: 20px;"
+        )
+        self.reset_btn.clicked.connect(self.reset_stopwatch)
+
+        controls.addWidget(self.lap_btn)
+        controls.addWidget(self.start_btn, 2)
+        controls.addWidget(self.reset_btn)
+        layout.addLayout(controls)
+
+        heading = QLabel("LAP HISTORY")
+        heading.setStyleSheet(
+            "font-size: 12px; font-weight: 900; letter-spacing: 1px;"
+        )
+        layout.addWidget(heading)
+
+        self.lap_scroll = QScrollArea()
+        self.lap_scroll.setWidgetResizable(True)
+
+        self.lap_content = QWidget()
+        self.lap_layout = QVBoxLayout(self.lap_content)
+        self.lap_layout.setContentsMargins(0, 0, 0, 0)
+        self.lap_layout.setSpacing(6)
+
+        self.lap_empty = QLabel("Your lap times will appear here.")
+        self.lap_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lap_empty.setStyleSheet(
+            f"color: {MUTED}; padding: 20px;"
+        )
+        self.lap_layout.addWidget(self.lap_empty)
+        self.lap_layout.addStretch()
+
+        self.lap_scroll.setWidget(self.lap_content)
+        layout.addWidget(self.lap_scroll, 1)
+
+        return page
+
+    def make_alarms_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        card = Panel()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 18, 16, 18)
+
+        card_layout.addWidget(QLabel("NEXT ALARM"))
+
+        self.next_alarm_label = QLabel("No alarms set")
+        self.next_alarm_label.setStyleSheet(
+            f"font-size: 23px; font-weight: 900; color: {LIGHT};"
+        )
+        card_layout.addWidget(self.next_alarm_label)
+
+        self.next_alarm_sub = QLabel("Create an alarm to get started.")
+        self.next_alarm_sub.setStyleSheet(
+            f"font-size: 10px; color: {MUTED};"
+        )
+        card_layout.addWidget(self.next_alarm_sub)
+
+        layout.addWidget(card)
+
+        top = QHBoxLayout()
+        label = QLabel("YOUR ALARMS")
+        label.setStyleSheet(
+            "font-size: 12px; font-weight: 900; letter-spacing: 1px;"
+        )
+        top.addWidget(label)
+        top.addStretch()
+
+        add = QPushButton("+ ADD ALARM")
+        add.setStyleSheet(f"background: {PURPLE}; color: white;")
+        add.clicked.connect(self.add_alarm)
+        top.addWidget(add)
+        layout.addLayout(top)
+
+        self.alarm_scroll = QScrollArea()
+        self.alarm_scroll.setWidgetResizable(True)
+
+        self.alarm_content = QWidget()
+        self.alarm_layout = QVBoxLayout(self.alarm_content)
+        self.alarm_layout.setContentsMargins(0, 0, 3, 0)
+        self.alarm_layout.setSpacing(8)
+
+        self.alarm_scroll.setWidget(self.alarm_content)
+        layout.addWidget(self.alarm_scroll, 1)
+
+        note = QLabel(
+            "ALARMS RUN WHILE CHRONOPULSE IS OPEN"
+        )
+        note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        note.setStyleSheet(
+            f"font-size: 9px; color: {MUTED}; letter-spacing: 1px;"
+        )
+        layout.addWidget(note)
+
+        return page
+
+    def make_world_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        card = Panel()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 16, 16, 16)
+
+        card_layout.addWidget(QLabel("LOCAL TIME"))
+        self.local_time = QLabel("--:--:--")
+        self.local_time.setStyleSheet(
+            f"font-size: 37px; font-weight: 900; color: {LIGHT};"
+        )
+        card_layout.addWidget(self.local_time)
+
+        self.local_date = QLabel("")
+        self.local_date.setStyleSheet(f"color: {MUTED};")
+        card_layout.addWidget(self.local_date)
+        layout.addWidget(card)
+
+        heading = QLabel("WORLD CLOCKS")
+        heading.setStyleSheet(
+            "font-size: 12px; font-weight: 900; letter-spacing: 1px;"
+        )
+        layout.addWidget(heading)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+
+        content = QWidget()
+        self.world_layout = QVBoxLayout(content)
+        self.world_layout.setContentsMargins(0, 0, 0, 0)
+        self.world_layout.setSpacing(8)
+
+        for city, zone in CITIES:
+            row = Panel()
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(14, 11, 14, 11)
+
+            city_label = QLabel(city.upper())
+            city_label.setStyleSheet(
+                f"font-size: 11px; font-weight: 800; color: {TEXT};"
+            )
+
+            time_label = QLabel("--:--")
+            time_label.setStyleSheet(
+                f"font-size: 17px; font-weight: 900; color: {LIGHT};"
+            )
+
+            date_label = QLabel("")
+            date_label.setStyleSheet(
+                f"font-size: 9px; color: {MUTED};"
+            )
+
+            right = QVBoxLayout()
+            right.setSpacing(2)
+            right.addWidget(time_label, alignment=Qt.AlignmentFlag.AlignRight)
+            right.addWidget(date_label, alignment=Qt.AlignmentFlag.AlignRight)
+
+            row_layout.addWidget(city_label)
+            row_layout.addStretch()
+            row_layout.addLayout(right)
+
+            self.world_layout.addWidget(row)
+
+            self.world_widgets.append(
+                (zone, time_label, date_label)
+            )
+
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+
+        return page
+
+    def stat_card(self, title, value):
+        card = Panel()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(5, 9, 5, 9)
+        layout.setSpacing(4)
+
+        heading = QLabel(title)
+        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        heading.setStyleSheet(
+            f"font-size: 8px; font-weight: 800; color: {MUTED};"
+        )
+
+        value_label = QLabel(value)
+        value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        value_label.setStyleSheet(
+            f"font-size: 14px; font-weight: 900; color: {LIGHT};"
+        )
+
+        layout.addWidget(heading)
+        layout.addWidget(value_label)
+        card.value_label = value_label
+        return card
+
+    def switch_tab(self, index):
+        self.pages.setCurrentIndex(index)
+
+        for i, button in enumerate(self.tab_buttons):
+            if i == index:
+                button.setStyleSheet(
+                    f"background: {PURPLE}; color: white;"
+                )
+            else:
+                button.setStyleSheet(
+                    f"background: {CARD2}; color: {MUTED}; "
+                    f"border: 1px solid {BORDER};"
+                )
+
+        if index == 1:
+            self.refresh_alarms()
+
+    def add_shortcuts(self):
+        self.shortcuts = []
+
+        for key, function in [
+            ("Space", self.toggle_stopwatch),
+            ("L", self.add_lap),
+            ("R", self.reset_stopwatch),
+        ]:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(function)
+            self.shortcuts.append(shortcut)
+
+    # STOPWATCH
+
+    def elapsed(self):
+        if self.running and self.started_at is not None:
+            return self.elapsed_before + (
+                time.perf_counter() - self.started_at
+            )
+        return self.elapsed_before
+
+    def toggle_stopwatch(self):
+        if not hasattr(self, "stopwatch_display"):
+            return
+
+        if self.running:
+            self.elapsed_before = self.elapsed()
+            self.started_at = None
+            self.running = False
+            self.start_btn.setText("▶ RESUME")
+            self.stopwatch_status.setText("PAUSED")
+        else:
+            self.started_at = time.perf_counter()
+            self.running = True
+            self.start_btn.setText("Ⅱ PAUSE")
+            self.stopwatch_status.setText("TIME IS RUNNING")
+
+        self.update_stopwatch()
+
+    def update_stopwatch(self):
+        self.stopwatch_display.setText(fmt_time(self.elapsed()))
+        self.lap_btn.setEnabled(self.running)
+
+    def add_lap(self):
+        if not self.running:
+            return
+
+        total = self.elapsed()
+        previous = self.laps[-1]["total"] if self.laps else 0
+        split = total - previous
+
+        self.laps.append({
+            "total": total,
+            "split": split
+        })
+
+        self.render_laps()
+
+    def render_laps(self):
+        while self.lap_layout.count():
+            item = self.lap_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        if not self.laps:
+            self.lap_layout.addWidget(self.lap_empty)
+            self.lap_layout.addStretch()
+            return
+
+        best = min(x["split"] for x in self.laps)
+
+        for i, lap in reversed(list(enumerate(self.laps, start=1))):
+            row = Panel()
+            r = QHBoxLayout(row)
+            r.setContentsMargins(12, 9, 12, 9)
+
+            label = QLabel(f"LAP {i:02}")
+            label.setStyleSheet(
+                f"font-weight: 800; color: "
+                f"{GREEN if lap['split'] == best else TEXT};"
+            )
+
+            split = QLabel(fmt_time(lap["split"]))
+            split.setStyleSheet(
+                f"font-weight: 800; color: {LIGHT};"
+            )
+
+            total = QLabel(fmt_time(lap["total"]))
+            total.setStyleSheet(
+                f"font-size: 9px; color: {MUTED};"
+            )
+
+            r.addWidget(label)
+            r.addStretch()
+            r.addWidget(split)
+            r.addSpacing(8)
+            r.addWidget(total)
+
+            self.lap_layout.addWidget(row)
+
+        self.lap_layout.addStretch()
+
+        self.lap_count.value_label.setText(f"{len(self.laps):02}")
+        self.best_lap.value_label.setText(
+            fmt_time(best)[:8]
+        )
+        self.last_lap.value_label.setText(
+            fmt_time(self.laps[-1]["split"])[:8]
+        )
+
+    def reset_stopwatch(self):
+        self.running = False
+        self.started_at = None
+        self.elapsed_before = 0.0
+        self.laps.clear()
+
+        self.start_btn.setText("▶ START")
+        self.stopwatch_status.setText("READY WHEN YOU ARE")
+        self.stopwatch_display.setText("00:00:00.000")
+
+        self.lap_count.value_label.setText("00")
+        self.best_lap.value_label.setText("--:--")
+        self.last_lap.value_label.setText("--:--")
+
+        self.render_laps()
+        self.lap_btn.setEnabled(False)
+
+    # ALARMS
+
+    def add_alarm(self):
+        dialog = AlarmDialog(self)
+
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.alarms.append(dialog.get_data())
+            save_alarms(self.alarms)
+            self.refresh_alarms()
+
+    def edit_alarm(self, index):
+        dialog = AlarmDialog(self, self.alarms[index])
+
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.alarms[index].update(dialog.get_data())
+            save_alarms(self.alarms)
+            self.refresh_alarms()
+
+    def delete_alarm(self, index):
+        answer = QMessageBox.question(
+            self,
+            "Delete Alarm",
+            "Delete this alarm?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.No
+        )
+
+        if answer == QMessageBox.StandardButton.Yes:
+            del self.alarms[index]
+            save_alarms(self.alarms)
+            self.refresh_alarms()
+
+    def toggle_alarm(self, index, enabled):
+        self.alarms[index]["enabled"] = enabled
+        save_alarms(self.alarms)
+        self.refresh_alarms()
+
+    def refresh_alarms(self):
+        while self.alarm_layout.count():
+            item = self.alarm_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        if not self.alarms:
+            empty = QLabel(
+                "No alarms yet.\nTap + ADD ALARM to create one."
+            )
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty.setStyleSheet(
+                f"color: {MUTED}; padding: 35px;"
+            )
+            self.alarm_layout.addWidget(empty)
+            self.next_alarm_label.setText("No alarms set")
+            self.next_alarm_sub.setText("Create an alarm to get started.")
+            return
+
+        for index, alarm in enumerate(self.alarms):
+            card = Panel()
+            layout = QHBoxLayout(card)
+            layout.setContentsMargins(12, 12, 12, 12)
+
+            info = QVBoxLayout()
+            info.setSpacing(3)
+
+            time_label = QLabel(
+                datetime.strptime(alarm["time"], "%H:%M").strftime("%I:%M %p")
+            )
+            time_label.setStyleSheet(
+                f"font-size: 22px; font-weight: 900; "
+                f"color: {LIGHT if alarm.get('enabled', True) else MUTED};"
+            )
+
+            name = QLabel(alarm.get("label", "Alarm"))
+            name.setStyleSheet(
+                f"font-size: 11px; font-weight: 700; color: {TEXT};"
+            )
+
+            days = alarm.get("days", [])
+            day_text = (
+                "Every day" if len(days) == 7 else
+                ", ".join(
+                    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d]
+                    for d in days
+                ) if days else "One time"
+            )
+
+            repeat = QLabel(day_text)
+            repeat.setStyleSheet(
+                f"font-size: 9px; color: {MUTED};"
+            )
+
+            info.addWidget(time_label)
+            info.addWidget(name)
+            info.addWidget(repeat)
+
+            layout.addLayout(info)
+            layout.addStretch()
+
+            right = QVBoxLayout()
+
+            enabled = QCheckBox("ON")
+            enabled.setChecked(alarm.get("enabled", True))
+            enabled.toggled.connect(
+                lambda state, i=index: self.toggle_alarm(i, state)
+            )
+
+            edit = QPushButton("EDIT")
+            edit.setStyleSheet(
+                f"background: {CARD2}; color: {LIGHT};"
+            )
+            edit.clicked.connect(
+                lambda checked=False, i=index: self.edit_alarm(i)
+            )
+
+            delete = QPushButton("✕")
+            delete.setStyleSheet(
+                f"background: {CARD2}; color: {RED};"
+            )
+            delete.clicked.connect(
+                lambda checked=False, i=index: self.delete_alarm(i)
+            )
+
+            right.addWidget(enabled)
+            right.addWidget(edit)
+            right.addWidget(delete)
+
+            layout.addLayout(right)
+            self.alarm_layout.addWidget(card)
+
+        self.alarm_layout.addStretch()
+        self.update_next_alarm()
+
+    def update_next_alarm(self):
+        now = datetime.now()
+        candidates = []
+
+        for alarm in self.alarms:
+            if not alarm.get("enabled", True):
+                continue
+
+            hour, minute = map(int, alarm["time"].split(":"))
+            days = alarm.get("days", [])
+
+            for offset in range(8):
+                day = (now.weekday() + offset) % 7
+
+                if days and day not in days:
+                    continue
+
+                candidate_date = (now + timedelta(days=offset)).date()
+                candidate = datetime.combine(
+                    candidate_date,
+                    datetime.min.time()
+                ).replace(hour=hour, minute=minute)
+
+                if candidate > now:
+                    candidates.append((candidate, alarm))
+                    break
+
+        if not candidates:
+            self.next_alarm_label.setText("No active alarms")
+            self.next_alarm_sub.setText("Enable an alarm to see its next time.")
+            return
+
+        candidate, alarm = min(candidates, key=lambda x: x[0])
+        self.next_alarm_label.setText(candidate.strftime("%I:%M %p"))
+        self.next_alarm_sub.setText(
+            f"{alarm.get('label', 'Alarm')}  •  "
+            f"{candidate.strftime('%A, %d %B')}"
+        )
+
+    def check_alarms(self):
+        now = datetime.now()
+        minute_key = now.strftime("%Y-%m-%d %H:%M")
+        weekday = now.weekday()
+
+        for index, alarm in enumerate(self.alarms):
+            if not alarm.get("enabled", True):
+                continue
+
+            if alarm.get("time") != now.strftime("%H:%M"):
+                continue
+
+            days = alarm.get("days", [])
+            if days and weekday not in days:
+                continue
+
+            if alarm.get("last_trigger") == minute_key:
+                continue
+
+            alarm["last_trigger"] = minute_key
+            save_alarms(self.alarms)
+
+            self.trigger_alarm(index)
+            break
+
+    def trigger_alarm(self, index):
+        if self.active_alarm is not None:
+            return
+
+        alarm = self.alarms[index]
+        self.active_alarm = index
+
+        self.alarm_dialog = QDialog(self)
+        self.alarm_dialog.setWindowTitle("ChronoPulse Alarm")
+        self.alarm_dialog.setMinimumWidth(290)
+        self.alarm_dialog.setStyleSheet(
+            f"QDialog {{ background: {BG}; color: {TEXT}; }}"
+        )
+
+        layout = QVBoxLayout(self.alarm_dialog)
+
+        icon = QLabel("⏰")
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setStyleSheet("font-size: 45px;")
+        layout.addWidget(icon)
+
+        title = QLabel("TIME TO WAKE UP!")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setStyleSheet(
+            f"font-size: 18px; font-weight: 900; color: {LIGHT};"
+        )
+        layout.addWidget(title)
+
+        label = QLabel(alarm.get("label", "Alarm"))
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setStyleSheet(f"font-size: 14px; color: {TEXT};")
+        layout.addWidget(label)
+
+        snooze = QPushButton("SNOOZE  •  5 MIN")
+        snooze.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT};"
+        )
+        snooze.clicked.connect(
+            lambda: self.snooze_alarm(index)
+        )
+
+        dismiss = QPushButton("DISMISS")
+        dismiss.setStyleSheet(
+            f"background: {PURPLE}; color: white;"
+        )
+        dismiss.clicked.connect(self.dismiss_alarm)
+
+        layout.addWidget(snooze)
+        layout.addWidget(dismiss)
+
+        self.alarm_dialog.show()
+        QApplication.beep()
+
+    def snooze_alarm(self, index):
+        self.alarm_dialog.close()
+        self.active_alarm = None
+
+        alarm = self.alarms[index]
+        snooze_time = datetime.now() + timedelta(minutes=5)
+
+        self.snooze_at = snooze_time
+        self.snooze_label = alarm.get("label", "Snoozed alarm")
+
+        self.snooze_timer = QTimer(self)
+        self.snooze_timer.setSingleShot(True)
+        self.snooze_timer.timeout.connect(self.trigger_snooze)
+        self.snooze_timer.start(5 * 60 * 1000)
+
+    def trigger_snooze(self):
+        if self.active_alarm is not None:
+            return
+
+        self.active_alarm = -1
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Snoozed Alarm")
+        dialog.setText(f"⏰ {self.snooze_label}")
+        dialog.setInformativeText("Your 5-minute snooze is over.")
+        dialog.setStandardButtons(
+            QMessageBox.StandardButton.Ok
+        )
+        dialog.setStyleSheet(
+            f"QMessageBox {{ background: {BG}; color: {TEXT}; }}"
+        )
+        dialog.finished.connect(lambda: setattr(self, "active_alarm", None))
+        dialog.show()
+        QApplication.beep()
+
+    def dismiss_alarm(self):
+        if hasattr(self, "alarm_dialog"):
+            self.alarm_dialog.close()
+        self.active_alarm = None
+
+    # WORLD CLOCK + MAIN UPDATE
+
+    def update_world(self):
+        now = datetime.now()
+        self.local_time.setText(now.strftime("%I:%M:%S %p"))
+        self.local_date.setText(now.strftime("%A, %d %B %Y"))
+
+        for zone, time_label, date_label in self.world_widgets:
+            try:
+                city_time = datetime.now(ZoneInfo(zone))
+                time_label.setText(city_time.strftime("%I:%M %p"))
+                date_label.setText(city_time.strftime("%a, %d %b"))
+            except (ZoneInfoNotFoundError, ValueError):
+                time_label.setText("--:--")
+                date_label.setText("Timezone unavailable")
+
+    def update_all(self):
+        self.header_clock.setText(datetime.now().strftime("%I:%M %p"))
+        self.update_stopwatch()
+        self.update_world()
+
+        now = datetime.now()
+        if now.second == 0:
+            self.check_alarms()
+            self.update_next_alarm()
+
+    def closeEvent(self, event):
+        self.tick.stop()
+        super().closeEvent(event)
+
+
+def build(shell):
+    return ChronoPulse()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setApplicationName("ChronoPulse")
+
+    window = build(None)
+    window.resize(480, 800)
+    window.setMinimumSize(360, 600)
+    window.setWindowTitle("ChronoPulse")
+    window.show()
+
+    sys.exit(app.exec())
