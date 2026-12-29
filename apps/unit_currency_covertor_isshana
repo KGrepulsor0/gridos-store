@@ -1,0 +1,892 @@
+
+import sys
+import json
+import os
+import urllib.request
+import urllib.parse
+from pathlib import Path
+
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QFont, QDoubleValidator, QKeySequence, QShortcut
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QFrame, QLineEdit, QComboBox, QStackedWidget,
+    QScrollArea, QMessageBox, QGridLayout
+)
+
+
+APP_META = {
+    "id": "convertix",
+    "name": "Convertix",
+    "sub": "Unit & Currency Converter",
+    "icon": "calculator"
+}
+
+BG = "#090711"
+CARD = "#151020"
+CARD2 = "#1D152B"
+PURPLE = "#A855F7"
+LIGHT = "#C084FC"
+TEXT = "#F5F3FF"
+MUTED = "#9389A8"
+BORDER = "#302440"
+GREEN = "#4ADE80"
+RED = "#FB7185"
+
+APP_DIR = Path.home() / ".gridos"
+HISTORY_FILE = APP_DIR / "convertix_history.json"
+
+# Unit conversion factors are relative to the base unit.
+UNITS = {
+    "Length": {
+        "Millimeter": 0.001,
+        "Centimeter": 0.01,
+        "Meter": 1,
+        "Kilometer": 1000,
+        "Inch": 0.0254,
+        "Foot": 0.3048,
+        "Yard": 0.9144,
+        "Mile": 1609.344,
+    },
+    "Weight": {
+        "Milligram": 0.000001,
+        "Gram": 0.001,
+        "Kilogram": 1,
+        "Metric Ton": 1000,
+        "Ounce": 0.028349523125,
+        "Pound": 0.45359237,
+    },
+    "Temperature": {
+        "Celsius": "C",
+        "Fahrenheit": "F",
+        "Kelvin": "K",
+    },
+    "Area": {
+        "Square Meter": 1,
+        "Square Kilometer": 1000000,
+        "Square Foot": 0.09290304,
+        "Square Yard": 0.83612736,
+        "Acre": 4046.8564224,
+        "Hectare": 10000,
+    },
+    "Volume": {
+        "Milliliter": 0.001,
+        "Liter": 1,
+        "Cubic Meter": 1000,
+        "Cup (US)": 0.2365882365,
+        "Pint (US)": 0.473176473,
+        "Gallon (US)": 3.785411784,
+    },
+    "Speed": {
+        "Meters/second": 1,
+        "Kilometers/hour": 1 / 3.6,
+        "Miles/hour": 0.44704,
+        "Knots": 0.514444,
+    },
+    "Time": {
+        "Millisecond": 0.001,
+        "Second": 1,
+        "Minute": 60,
+        "Hour": 3600,
+        "Day": 86400,
+        "Week": 604800,
+    },
+    "Data": {
+        "Bit": 0.125,
+        "Byte": 1,
+        "Kilobyte": 1000,
+        "Megabyte": 1000000,
+        "Gigabyte": 1000000000,
+        "Terabyte": 1000000000000,
+        "Kibibyte": 1024,
+        "Mebibyte": 1024 ** 2,
+        "Gibibyte": 1024 ** 3,
+    },
+}
+
+CURRENCIES = {
+    "USD": ("US Dollar", "$"),
+    "INR": ("Indian Rupee", "₹"),
+    "EUR": ("Euro", "€"),
+    "GBP": ("British Pound", "£"),
+    "JPY": ("Japanese Yen", "¥"),
+    "AUD": ("Australian Dollar", "A$"),
+    "CAD": ("Canadian Dollar", "C$"),
+    "CHF": ("Swiss Franc", "Fr"),
+    "CNY": ("Chinese Yuan", "¥"),
+    "SGD": ("Singapore Dollar", "S$"),
+    "AED": ("UAE Dirham", "د.إ"),
+    "SAR": ("Saudi Riyal", "﷼"),
+    "NZD": ("New Zealand Dollar", "NZ$"),
+    "HKD": ("Hong Kong Dollar", "HK$"),
+    "KRW": ("South Korean Won", "₩"),
+    "THB": ("Thai Baht", "฿"),
+    "MYR": ("Malaysian Ringgit", "RM"),
+    "IDR": ("Indonesian Rupiah", "Rp"),
+    "ZAR": ("South African Rand", "R"),
+    "BRL": ("Brazilian Real", "R$"),
+    "MXN": ("Mexican Peso", "$"),
+    "SEK": ("Swedish Krona", "kr"),
+    "NOK": ("Norwegian Krone", "kr"),
+    "DKK": ("Danish Krone", "kr"),
+    "PLN": ("Polish Zloty", "zł"),
+    "TRY": ("Turkish Lira", "₺"),
+    "PHP": ("Philippine Peso", "₱"),
+    "BDT": ("Bangladeshi Taka", "৳"),
+}
+
+
+def read_history():
+    try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_history(history):
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    temp = HISTORY_FILE.with_suffix(".tmp")
+    with open(temp, "w", encoding="utf-8") as f:
+        json.dump(history[:100], f, indent=2)
+    os.replace(temp, HISTORY_FILE)
+
+
+def fmt(value):
+    if abs(value) >= 1e12:
+        return f"{value:.6e}"
+    if value == 0:
+        return "0"
+    if abs(value) >= 100000:
+        return f"{value:,.2f}"
+    return f"{value:,.8f}".rstrip("0").rstrip(".")
+
+
+def convert_temperature(value, source, target):
+    if source == target:
+        return value
+
+    if source == "Celsius":
+        celsius = value
+    elif source == "Fahrenheit":
+        celsius = (value - 32) * 5 / 9
+    else:
+        celsius = value - 273.15
+
+    if target == "Celsius":
+        return celsius
+    if target == "Fahrenheit":
+        return celsius * 9 / 5 + 32
+    return celsius + 273.15
+
+
+def convert_unit(value, category, source, target):
+    units = UNITS[category]
+
+    if category == "Temperature":
+        return convert_temperature(value, source, target)
+
+    base_value = value * units[source]
+    return base_value / units[target]
+
+
+class RateWorker(QThread):
+    finished_rate = pyqtSignal(float, str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, source, target):
+        super().__init__()
+        self.source = source
+        self.target = target
+
+    def run(self):
+        try:
+            params = urllib.parse.urlencode({
+                "from": self.source,
+                "to": self.target
+            })
+            url = f"https://api.frankfurter.app/latest?{params}"
+
+            request = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Convertix-GridOS/1.0"}
+            )
+
+            with urllib.request.urlopen(request, timeout=10) as response:
+                data = json.loads(response.read().decode("utf-8"))
+
+            rate = float(data["rates"][self.target])
+            date = data.get("date", "Latest available")
+            self.finished_rate.emit(rate, date)
+
+        except Exception as error:
+            self.failed.emit(
+                "Could not retrieve exchange rate.\n"
+                "Check your internet connection and try again.\n\n"
+                + str(error)
+            )
+
+
+class Convertix(QWidget):
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.history = read_history()
+        self.worker = None
+        self.current_rate = None
+        self.rate_date = ""
+
+        self.setStyleSheet(f"""
+            QWidget {{
+                background: {BG};
+                color: {TEXT};
+                font-family: 'Segoe UI';
+            }}
+            QLabel {{ background: transparent; }}
+            QPushButton {{
+                border: none;
+                border-radius: 12px;
+                padding: 11px;
+                font-size: 12px;
+                font-weight: 800;
+            }}
+            QLineEdit, QComboBox {{
+                background: {CARD2};
+                border: 1px solid {BORDER};
+                border-radius: 12px;
+                padding: 11px;
+                color: {TEXT};
+                font-size: 14px;
+            }}
+            QComboBox::drop-down {{
+                border: none;
+                width: 25px;
+            }}
+            QComboBox QAbstractItemView {{
+                background: {CARD2};
+                color: {TEXT};
+                selection-background-color: {PURPLE};
+                border: 1px solid {BORDER};
+            }}
+            QScrollArea {{
+                border: none;
+                background: transparent;
+            }}
+        """)
+
+        self.build_ui()
+        self.update_history_page()
+
+    def build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 14, 18, 14)
+        root.setSpacing(12)
+
+        # Header
+        header = QHBoxLayout()
+        branding = QVBoxLayout()
+        branding.setSpacing(2)
+
+        title = QLabel("CONVERTIX")
+        title.setStyleSheet(
+            "font-size: 24px; font-weight: 900; letter-spacing: 2px;"
+        )
+
+        subtitle = QLabel("EVERYTHING, CONVERTED.")
+        subtitle.setStyleSheet(
+            f"font-size: 9px; color: {MUTED}; letter-spacing: 2px;"
+        )
+
+        branding.addWidget(title)
+        branding.addWidget(subtitle)
+        header.addLayout(branding)
+        header.addStretch()
+
+        logo = QLabel("⇄")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setFixedSize(44, 44)
+        logo.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; "
+            "border-radius: 14px; font-size: 26px; font-weight: 900;"
+        )
+        header.addWidget(logo)
+        root.addLayout(header)
+
+        # Navigation
+        nav = QHBoxLayout()
+        nav.setSpacing(7)
+
+        self.nav_buttons = []
+        for i, name in enumerate(["UNITS", "CURRENCY", "HISTORY"]):
+            button = QPushButton(name)
+            button.setMinimumHeight(40)
+            button.clicked.connect(
+                lambda checked=False, index=i: self.switch_page(index)
+            )
+            self.nav_buttons.append(button)
+            nav.addWidget(button)
+
+        root.addLayout(nav)
+
+        self.pages = QStackedWidget()
+        root.addWidget(self.pages, 1)
+
+        self.pages.addWidget(self.build_units_page())
+        self.pages.addWidget(self.build_currency_page())
+        self.pages.addWidget(self.build_history_page())
+
+        self.switch_page(0)
+
+    def panel(self):
+        frame = QFrame()
+        frame.setStyleSheet(f"""
+            QFrame {{
+                background: {CARD};
+                border: 1px solid {BORDER};
+                border-radius: 18px;
+            }}
+        """)
+        return frame
+
+    def section_label(self, text):
+        label = QLabel(text)
+        label.setStyleSheet(
+            f"font-size: 10px; font-weight: 900; "
+            f"color: {MUTED}; letter-spacing: 1.5px;"
+        )
+        return label
+
+    def build_units_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        layout.addWidget(self.section_label("UNIT CONVERTER"))
+
+        category_card = self.panel()
+        category_layout = QVBoxLayout(category_card)
+        category_layout.setContentsMargins(15, 13, 15, 13)
+        category_layout.setSpacing(8)
+
+        category_layout.addWidget(QLabel("SELECT CATEGORY"))
+
+        self.category = QComboBox()
+        self.category.addItems(UNITS.keys())
+        self.category.currentTextChanged.connect(self.category_changed)
+        category_layout.addWidget(self.category)
+
+        layout.addWidget(category_card)
+
+        self.unit_input_card = self.panel()
+        input_layout = QVBoxLayout(self.unit_input_card)
+        input_layout.setContentsMargins(15, 15, 15, 15)
+        input_layout.setSpacing(8)
+
+        input_layout.addWidget(self.section_label("FROM"))
+
+        self.unit_amount = QLineEdit("1")
+        self.unit_amount.setValidator(
+            QDoubleValidator(-1e15, 1e15, 10, self)
+        )
+        self.unit_amount.setPlaceholderText("Enter amount")
+        self.unit_amount.textChanged.connect(self.calculate_unit)
+        input_layout.addWidget(self.unit_amount)
+
+        self.unit_from = QComboBox()
+        self.unit_from.currentTextChanged.connect(self.calculate_unit)
+        input_layout.addWidget(self.unit_from)
+
+        swap_row = QHBoxLayout()
+        swap_row.addStretch()
+
+        swap = QPushButton("⇅  SWAP UNITS")
+        swap.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; "
+            f"border: 1px solid {BORDER};"
+        )
+        swap.clicked.connect(self.swap_units)
+        swap_row.addWidget(swap)
+        swap_row.addStretch()
+        input_layout.addLayout(swap_row)
+
+        input_layout.addWidget(self.section_label("TO"))
+
+        self.unit_to = QComboBox()
+        self.unit_to.currentTextChanged.connect(self.calculate_unit)
+        input_layout.addWidget(self.unit_to)
+
+        layout.addWidget(self.unit_input_card)
+
+        result_card = self.panel()
+        result_layout = QVBoxLayout(result_card)
+        result_layout.setContentsMargins(17, 17, 17, 17)
+        result_layout.setSpacing(7)
+
+        result_layout.addWidget(self.section_label("CONVERTED RESULT"))
+
+        self.unit_result = QLabel("1")
+        self.unit_result.setWordWrap(True)
+        self.unit_result.setStyleSheet(
+            f"font-size: 30px; font-weight: 900; color: {LIGHT};"
+        )
+        result_layout.addWidget(self.unit_result)
+
+        self.unit_result_detail = QLabel("")
+        self.unit_result_detail.setWordWrap(True)
+        self.unit_result_detail.setStyleSheet(
+            f"font-size: 10px; color: {MUTED};"
+        )
+        result_layout.addWidget(self.unit_result_detail)
+
+        layout.addWidget(result_card)
+
+        copy = QPushButton("COPY RESULT")
+        copy.setMinimumHeight(44)
+        copy.setStyleSheet(
+            f"background: {PURPLE}; color: white;"
+        )
+        copy.clicked.connect(
+            lambda: self.copy_text(self.unit_result.text())
+        )
+        layout.addWidget(copy)
+
+        layout.addStretch()
+        self.category_changed(self.category.currentText())
+        return page
+
+    def category_changed(self, category):
+        if not hasattr(self, "unit_from"):
+            return
+
+        names = list(UNITS[category].keys())
+
+        self.unit_from.blockSignals(True)
+        self.unit_to.blockSignals(True)
+
+        self.unit_from.clear()
+        self.unit_to.clear()
+
+        self.unit_from.addItems(names)
+        self.unit_to.addItems(names)
+
+        if len(names) > 1:
+            self.unit_to.setCurrentIndex(1)
+
+        self.unit_from.blockSignals(False)
+        self.unit_to.blockSignals(False)
+
+        self.calculate_unit()
+
+    def calculate_unit(self):
+        if not hasattr(self, "unit_result"):
+            return
+
+        try:
+            value = float(self.unit_amount.text())
+            category = self.category.currentText()
+            source = self.unit_from.currentText()
+            target = self.unit_to.currentText()
+
+            if not source or not target:
+                return
+
+            result = convert_unit(value, category, source, target)
+
+            self.unit_result.setText(fmt(result))
+            self.unit_result_detail.setText(
+                f"{fmt(value)} {source} = {fmt(result)} {target}"
+            )
+
+            self.last_unit_result = {
+                "type": "Unit",
+                "from": f"{fmt(value)} {source}",
+                "to": f"{fmt(result)} {target}"
+            }
+
+        except (ValueError, ZeroDivisionError):
+            self.unit_result.setText("—")
+            self.unit_result_detail.setText("Enter a valid number.")
+
+    def swap_units(self):
+        a = self.unit_from.currentIndex()
+        b = self.unit_to.currentIndex()
+
+        self.unit_from.setCurrentIndex(b)
+        self.unit_to.setCurrentIndex(a)
+        self.calculate_unit()
+
+    # CURRENCY PAGE
+
+    def build_currency_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        layout.addWidget(self.section_label("LIVE CURRENCY CONVERTER"))
+
+        card = self.panel()
+        box = QVBoxLayout(card)
+        box.setContentsMargins(15, 15, 15, 15)
+        box.setSpacing(9)
+
+        box.addWidget(self.section_label("AMOUNT"))
+        self.currency_amount = QLineEdit("1")
+        self.currency_amount.setValidator(
+            QDoubleValidator(0, 1e15, 8, self)
+        )
+        self.currency_amount.setPlaceholderText("Enter amount")
+        box.addWidget(self.currency_amount)
+
+        box.addWidget(self.section_label("FROM CURRENCY"))
+        self.currency_from = QComboBox()
+        for code, (name, symbol) in CURRENCIES.items():
+            self.currency_from.addItem(f"{code}  •  {name}", code)
+        self.currency_from.setCurrentIndex(
+            list(CURRENCIES).index("USD")
+        )
+        box.addWidget(self.currency_from)
+
+        swap_row = QHBoxLayout()
+        swap_row.addStretch()
+
+        swap = QPushButton("⇅  SWAP CURRENCIES")
+        swap.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; "
+            f"border: 1px solid {BORDER};"
+        )
+        swap.clicked.connect(self.swap_currencies)
+        swap_row.addWidget(swap)
+        swap_row.addStretch()
+        box.addLayout(swap_row)
+
+        box.addWidget(self.section_label("TO CURRENCY"))
+        self.currency_to = QComboBox()
+        for code, (name, symbol) in CURRENCIES.items():
+            self.currency_to.addItem(f"{code}  •  {name}", code)
+        self.currency_to.setCurrentIndex(
+            list(CURRENCIES).index("INR")
+        )
+        box.addWidget(self.currency_to)
+
+        layout.addWidget(card)
+
+        result = self.panel()
+        result_layout = QVBoxLayout(result)
+        result_layout.setContentsMargins(16, 18, 16, 18)
+        result_layout.setSpacing(8)
+
+        result_layout.addWidget(self.section_label("YOU RECEIVE"))
+
+        self.currency_result = QLabel("—")
+        self.currency_result.setWordWrap(True)
+        self.currency_result.setStyleSheet(
+            f"font-size: 29px; font-weight: 900; color: {LIGHT};"
+        )
+        result_layout.addWidget(self.currency_result)
+
+        self.currency_detail = QLabel(
+            "Get the latest available exchange rate."
+        )
+        self.currency_detail.setWordWrap(True)
+        self.currency_detail.setStyleSheet(
+            f"font-size: 10px; color: {MUTED};"
+        )
+        result_layout.addWidget(self.currency_detail)
+
+        self.rate_label = QLabel("LIVE RATE • NOT YET LOADED")
+        self.rate_label.setStyleSheet(
+            f"font-size: 9px; color: {MUTED}; letter-spacing: 1px;"
+        )
+        result_layout.addWidget(self.rate_label)
+
+        layout.addWidget(result)
+
+        self.convert_button = QPushButton("↻  GET LIVE EXCHANGE RATE")
+        self.convert_button.setMinimumHeight(48)
+        self.convert_button.setStyleSheet(
+            f"background: {PURPLE}; color: white; font-size: 13px;"
+        )
+        self.convert_button.clicked.connect(self.convert_currency)
+        layout.addWidget(self.convert_button)
+
+        copy = QPushButton("COPY RESULT")
+        copy.setMinimumHeight(40)
+        copy.setStyleSheet(
+            f"background: {CARD2}; color: {LIGHT}; "
+            f"border: 1px solid {BORDER};"
+        )
+        copy.clicked.connect(
+            lambda: self.copy_text(self.currency_result.text())
+        )
+        layout.addWidget(copy)
+
+        note = QLabel(
+            "Exchange rates are fetched online from Frankfurter. "
+            "Rates may differ from your bank or payment provider."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet(f"font-size: 9px; color: {MUTED};")
+        layout.addWidget(note)
+
+        layout.addStretch()
+        return page
+
+    def swap_currencies(self):
+        a = self.currency_from.currentIndex()
+        b = self.currency_to.currentIndex()
+
+        self.currency_from.setCurrentIndex(b)
+        self.currency_to.setCurrentIndex(a)
+
+        self.current_rate = None
+        self.currency_result.setText("—")
+        self.currency_detail.setText("Tap the button to fetch a new rate.")
+        self.rate_label.setText("LIVE RATE • NOT YET LOADED")
+
+    def convert_currency(self):
+        if self.worker and self.worker.isRunning():
+            return
+
+        try:
+            amount = float(self.currency_amount.text())
+            if amount <= 0:
+                raise ValueError()
+        except ValueError:
+            QMessageBox.warning(
+                self, "Invalid Amount", "Enter an amount greater than zero."
+            )
+            return
+
+        source = self.currency_from.currentData()
+        target = self.currency_to.currentData()
+
+        if source == target:
+            self.current_rate = 1.0
+            self.rate_date = "Same currency"
+            self.show_currency_result()
+            return
+
+        self.convert_button.setEnabled(False)
+        self.convert_button.setText("FETCHING LIVE RATE...")
+        self.rate_label.setText("CONNECTING TO EXCHANGE RATE SERVICE")
+
+        self.worker = RateWorker(source, target)
+        self.worker.finished_rate.connect(self.rate_received)
+        self.worker.failed.connect(self.rate_failed)
+        self.worker.start()
+
+    def rate_received(self, rate, date):
+        self.current_rate = rate
+        self.rate_date = date
+
+        self.convert_button.setEnabled(True)
+        self.convert_button.setText("↻  GET LIVE EXCHANGE RATE")
+        self.show_currency_result()
+
+    def rate_failed(self, message):
+        self.convert_button.setEnabled(True)
+        self.convert_button.setText("↻  GET LIVE EXCHANGE RATE")
+        self.rate_label.setText("RATE UNAVAILABLE")
+
+        QMessageBox.warning(
+            self, "Currency Conversion", message
+        )
+
+    def show_currency_result(self):
+        try:
+            amount = float(self.currency_amount.text())
+            source = self.currency_from.currentData()
+            target = self.currency_to.currentData()
+
+            result = amount * self.current_rate
+            symbol = CURRENCIES[target][1]
+
+            self.currency_result.setText(
+                f"{symbol} {fmt(result)}"
+            )
+
+            self.currency_detail.setText(
+                f"{fmt(amount)} {source} = {symbol} {fmt(result)} {target}"
+            )
+
+            self.rate_label.setText(
+                f"1 {source} = {fmt(self.current_rate)} {target}"
+                f"   •   {self.rate_date}"
+            )
+
+            self.last_currency_result = {
+                "type": "Currency",
+                "from": f"{fmt(amount)} {source}",
+                "to": f"{symbol} {fmt(result)} {target}"
+            }
+
+            self.add_history(self.last_currency_result)
+
+        except (ValueError, TypeError):
+            pass
+
+    # HISTORY
+
+    def build_history_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 5, 0, 0)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        heading = QLabel("RECENT CONVERSIONS")
+        heading.setStyleSheet(
+            "font-size: 12px; font-weight: 900; letter-spacing: 1px;"
+        )
+        header.addWidget(heading)
+        header.addStretch()
+
+        clear = QPushButton("CLEAR")
+        clear.setStyleSheet(
+            f"background: {CARD2}; color: {RED};"
+        )
+        clear.clicked.connect(self.clear_history)
+        header.addWidget(clear)
+        layout.addLayout(header)
+
+        self.history_scroll = QScrollArea()
+        self.history_scroll.setWidgetResizable(True)
+
+        self.history_content = QWidget()
+        self.history_layout = QVBoxLayout(self.history_content)
+        self.history_layout.setContentsMargins(0, 0, 0, 0)
+        self.history_layout.setSpacing(8)
+
+        self.history_scroll.setWidget(self.history_content)
+        layout.addWidget(self.history_scroll, 1)
+
+        return page
+
+    def update_history_page(self):
+        if not hasattr(self, "history_layout"):
+            return
+
+        while self.history_layout.count():
+            item = self.history_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        if not self.history:
+            empty = QLabel(
+                "No conversions yet.\n\nYour recent conversions will appear here."
+            )
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty.setStyleSheet(
+                f"color: {MUTED}; padding: 35px;"
+            )
+            self.history_layout.addWidget(empty)
+            self.history_layout.addStretch()
+            return
+
+        for entry in self.history:
+            card = self.panel()
+            box = QVBoxLayout(card)
+            box.setContentsMargins(13, 12, 13, 12)
+            box.setSpacing(5)
+
+            category = QLabel(entry.get("type", "Conversion").upper())
+            category.setStyleSheet(
+                f"font-size: 9px; color: {LIGHT}; font-weight: 900;"
+            )
+
+            from_label = QLabel(entry.get("from", ""))
+            from_label.setStyleSheet(
+                f"font-size: 12px; color: {TEXT}; font-weight: 700;"
+            )
+
+            to_label = QLabel("→  " + entry.get("to", ""))
+            to_label.setWordWrap(True)
+            to_label.setStyleSheet(
+                f"font-size: 13px; color: {GREEN}; font-weight: 800;"
+            )
+
+            box.addWidget(category)
+            box.addWidget(from_label)
+            box.addWidget(to_label)
+
+            self.history_layout.addWidget(card)
+
+        self.history_layout.addStretch()
+
+    def add_history(self, entry):
+        if self.history and self.history[0] == entry:
+            return
+
+        self.history.insert(0, entry)
+        self.history = self.history[:100]
+        save_history(self.history)
+        self.update_history_page()
+
+    def clear_history(self):
+        answer = QMessageBox.question(
+            self,
+            "Clear History",
+            "Delete all saved conversion history?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.No
+        )
+
+        if answer == QMessageBox.StandardButton.Yes:
+            self.history.clear()
+            save_history(self.history)
+            self.update_history_page()
+
+    # GENERAL
+
+    def switch_page(self, index):
+        self.pages.setCurrentIndex(index)
+
+        for i, button in enumerate(self.nav_buttons):
+            if i == index:
+                button.setStyleSheet(
+                    f"background: {PURPLE}; color: white;"
+                )
+            else:
+                button.setStyleSheet(
+                    f"background: {CARD2}; color: {MUTED}; "
+                    f"border: 1px solid {BORDER};"
+                )
+
+        if index == 2:
+            self.update_history_page()
+
+    def copy_text(self, text):
+        if not text or text == "—":
+            return
+
+        QApplication.clipboard().setText(text)
+        QMessageBox.information(
+            self, "Copied", "Result copied to clipboard!"
+        )
+
+    def closeEvent(self, event):
+        if self.worker and self.worker.isRunning():
+            self.worker.quit()
+            self.worker.wait(1500)
+        super().closeEvent(event)
+
+
+def build(shell):
+    return Convertix()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setApplicationName("Convertix")
+
+    window = build(None)
+    window.resize(480, 800)
+    window.setMinimumSize(360, 600)
+    window.setWindowTitle("Convertix")
+    window.show()
+
+    sys.exit(app.exec())
