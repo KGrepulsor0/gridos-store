@@ -1,0 +1,822 @@
+
+import sys
+import os
+import wave
+import math
+import struct
+from pathlib import Path
+from datetime import datetime
+
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QPen, QFont
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QListWidget, QListWidgetItem, QInputDialog,
+    QMessageBox, QFrame, QProgressBar, QSizePolicy
+)
+from PyQt6.QtMultimedia import (
+    QMediaDevices, QAudioFormat, QAudioSource,
+    QMediaPlayer, QAudioOutput
+)
+
+
+APP_META = {
+    "id": "voxnote",
+    "name": "VoxNote",
+    "sub": "Voice Recorder",
+    "icon": "notes"
+}
+
+# ---------------- COLORS ----------------
+
+BG = "#0b0913"
+PANEL = "#171323"
+PANEL2 = "#211a32"
+PURPLE = "#a78bfa"
+PURPLE_DARK = "#7c3aed"
+TEXT = "#f5f3ff"
+MUTED = "#9189a6"
+GREEN = "#4ade80"
+RED = "#fb7185"
+BORDER = "#302641"
+
+RECORDINGS_DIR = Path.home() / ".gridos" / "voxnote_recordings"
+RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------- WAVEFORM ----------------
+
+class Waveform(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.levels = [0.04] * 48
+        self.recording = False
+        self.setMinimumHeight(100)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed
+        )
+
+    def add_level(self, value):
+        self.levels.append(max(0.04, min(1.0, value)))
+        self.levels = self.levels[-48:]
+        self.update()
+
+    def set_recording(self, value):
+        self.recording = value
+        self.update()
+
+    def reset(self):
+        self.levels = [0.04] * 48
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        w = self.width()
+        h = self.height()
+        center = h / 2
+
+        painter.setPen(QPen(QColor(BORDER), 1))
+        painter.drawLine(0, int(center), w, int(center))
+
+        count = len(self.levels)
+        gap = 4
+        bar_width = max(2, (w - gap * (count - 1)) / count)
+
+        for i, level in enumerate(self.levels):
+            height = max(4, level * (h * 0.85))
+            x = i * (bar_width + gap)
+            y = center - height / 2
+
+            color = QColor(PURPLE if self.recording else "#76649e")
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(
+                int(x), int(y), int(bar_width),
+                int(height), 3, 3
+            )
+
+
+# ---------------- MAIN APP ----------------
+
+class VoxNote(QWidget):
+
+    def __init__(self, shell=None):
+        super().__init__()
+
+        self.shell = shell
+        self.audio_source = None
+        self.audio_device = None
+        self.audio_format = None
+        self.audio_data = bytearray()
+
+        self.recording = False
+        self.paused = False
+        self.elapsed = 0
+        self.current_file = None
+        self.playing_file = None
+
+        self.player = QMediaPlayer(self)
+        self.audio_output = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio_output)
+
+        self.player.playbackStateChanged.connect(
+            self.on_playback_state
+        )
+        self.player.errorOccurred.connect(
+            self.on_player_error
+        )
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update_timer)
+
+        self.build_ui()
+        self.refresh_recordings()
+
+    # ---------------- UI ----------------
+
+    def build_ui(self):
+        self.setObjectName("VoxNote")
+        self.setStyleSheet(f"""
+            QWidget {{
+                background: {BG};
+                color: {TEXT};
+                font-family: Segoe UI;
+                font-size: 13px;
+            }}
+            QFrame#panel {{
+                background: {PANEL};
+                border: 1px solid {BORDER};
+                border-radius: 17px;
+            }}
+            QPushButton {{
+                background: {PANEL2};
+                border: 1px solid {BORDER};
+                border-radius: 12px;
+                padding: 11px;
+                color: {TEXT};
+                font-weight: 600;
+            }}
+            QPushButton:hover {{
+                background: #302344;
+                border-color: {PURPLE};
+            }}
+            QPushButton:disabled {{
+                color: #625a70;
+                background: #171321;
+            }}
+            QPushButton#primary {{
+                background: {PURPLE_DARK};
+                border: none;
+                color: white;
+                padding: 14px;
+                font-size: 15px;
+            }}
+            QPushButton#danger {{
+                background: #3b1828;
+                border: 1px solid #743047;
+                color: #fda4af;
+            }}
+            QListWidget {{
+                background: transparent;
+                border: none;
+                outline: none;
+            }}
+            QListWidget::item {{
+                background: {PANEL2};
+                border: 1px solid {BORDER};
+                border-radius: 11px;
+                padding: 13px;
+                margin: 4px 0;
+            }}
+            QListWidget::item:selected {{
+                background: #34264b;
+                border-color: {PURPLE};
+            }}
+        """)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(17, 17, 17, 14)
+        root.setSpacing(12)
+
+        # Header
+        header = QHBoxLayout()
+
+        logo = QLabel("◉")
+        logo.setStyleSheet(
+            f"font-size:30px; color:{PURPLE}; font-weight:bold;"
+        )
+
+        title_box = QVBoxLayout()
+        title = QLabel("VoxNote")
+        title.setStyleSheet("font-size:23px; font-weight:800;")
+        subtitle = QLabel("YOUR PERSONAL VOICE STUDIO")
+        subtitle.setStyleSheet(
+            f"font-size:9px; color:{MUTED}; letter-spacing:2px;"
+        )
+        title_box.addWidget(title)
+        title_box.addWidget(subtitle)
+
+        header.addWidget(logo)
+        header.addLayout(title_box)
+        header.addStretch()
+
+        self.status_label = QLabel("READY")
+        self.status_label.setStyleSheet(
+            f"color:{GREEN}; font-size:10px; font-weight:bold;"
+        )
+        header.addWidget(self.status_label)
+
+        root.addLayout(header)
+
+        # Recorder panel
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(15, 15, 15, 15)
+        panel_layout.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.addWidget(QLabel("RECORDING STUDIO"))
+        top.addStretch()
+
+        self.format_label = QLabel("WAV • PCM 16-BIT")
+        self.format_label.setStyleSheet(
+            f"color:{MUTED}; font-size:9px;"
+        )
+        top.addWidget(self.format_label)
+        panel_layout.addLayout(top)
+
+        self.time_label = QLabel("00:00")
+        self.time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.time_label.setStyleSheet(
+            f"font-size:43px; font-weight:800; color:{TEXT};"
+        )
+        panel_layout.addWidget(self.time_label)
+
+        self.waveform = Waveform()
+        panel_layout.addWidget(self.waveform)
+
+        self.record_hint = QLabel("Ready when you are.")
+        self.record_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.record_hint.setStyleSheet(f"color:{MUTED};")
+        panel_layout.addWidget(self.record_hint)
+
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+
+        self.pause_btn = QPushButton("Ⅱ  Pause")
+        self.pause_btn.clicked.connect(self.toggle_pause)
+        self.pause_btn.setEnabled(False)
+
+        self.record_btn = QPushButton("●  Record")
+        self.record_btn.setObjectName("primary")
+        self.record_btn.clicked.connect(self.start_recording)
+
+        self.stop_btn = QPushButton("■  Stop")
+        self.stop_btn.clicked.connect(self.stop_recording)
+        self.stop_btn.setEnabled(False)
+
+        controls.addWidget(self.pause_btn)
+        controls.addWidget(self.record_btn, 1)
+        controls.addWidget(self.stop_btn)
+
+        panel_layout.addLayout(controls)
+        root.addWidget(panel)
+
+        # Playback section
+        playback_panel = QFrame()
+        playback_panel.setObjectName("panel")
+        play_layout = QVBoxLayout(playback_panel)
+        play_layout.setContentsMargins(14, 12, 14, 12)
+
+        play_title = QLabel("NOW PLAYING")
+        play_title.setStyleSheet(
+            f"font-size:10px; color:{MUTED}; font-weight:bold;"
+        )
+        play_layout.addWidget(play_title)
+
+        self.playing_label = QLabel("No recording selected")
+        self.playing_label.setWordWrap(True)
+        self.playing_label.setStyleSheet(
+            "font-size:13px; font-weight:600;"
+        )
+        play_layout.addWidget(self.playing_label)
+
+        self.play_btn = QPushButton("▶  Play selected recording")
+        self.play_btn.clicked.connect(self.toggle_playback)
+        play_layout.addWidget(self.play_btn)
+
+        root.addWidget(playback_panel)
+
+        # Library
+        library_header = QHBoxLayout()
+
+        library_title = QLabel("MY RECORDINGS")
+        library_title.setStyleSheet(
+            "font-size:14px; font-weight:800;"
+        )
+
+        self.count_label = QLabel("0 FILES")
+        self.count_label.setStyleSheet(
+            f"font-size:10px; color:{MUTED};"
+        )
+
+        library_header.addWidget(library_title)
+        library_header.addStretch()
+        library_header.addWidget(self.count_label)
+
+        root.addLayout(library_header)
+
+        self.recording_list = QListWidget()
+        self.recording_list.itemSelectionChanged.connect(
+            self.on_selection_changed
+        )
+        self.recording_list.itemDoubleClicked.connect(
+            self.play_selected
+        )
+        root.addWidget(self.recording_list, 1)
+
+        # Library actions
+        actions = QHBoxLayout()
+
+        rename_btn = QPushButton("✎ Rename")
+        rename_btn.clicked.connect(self.rename_recording)
+
+        delete_btn = QPushButton("⌫ Delete")
+        delete_btn.setObjectName("danger")
+        delete_btn.clicked.connect(self.delete_recording)
+
+        refresh_btn = QPushButton("↻")
+        refresh_btn.setMaximumWidth(45)
+        refresh_btn.clicked.connect(self.refresh_recordings)
+
+        actions.addWidget(rename_btn)
+        actions.addWidget(delete_btn)
+        actions.addWidget(refresh_btn)
+
+        root.addLayout(actions)
+
+        footer = QLabel("VOXNOTE  •  YOUR MOMENTS, YOUR VOICE")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setStyleSheet(
+            f"font-size:9px; color:{MUTED}; letter-spacing:1px;"
+        )
+        root.addWidget(footer)
+
+    # ---------------- AUDIO FORMAT ----------------
+
+    def choose_audio_format(self, device):
+        candidates = []
+
+        for rate in (44100, 48000):
+            fmt = QAudioFormat()
+            fmt.setSampleRate(rate)
+            fmt.setChannelCount(1)
+            fmt.setSampleFormat(
+                QAudioFormat.SampleFormat.Int16
+            )
+            candidates.append(fmt)
+
+        for fmt in candidates:
+            if device.isFormatSupported(fmt):
+                return fmt
+
+        return None
+
+    # ---------------- RECORDING ----------------
+
+    def start_recording(self):
+        if self.recording:
+            return
+
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.player.stop()
+
+        device = QMediaDevices.defaultAudioInput()
+
+        if device.isNull():
+            QMessageBox.warning(
+                self, "Microphone unavailable",
+                "No microphone was found. Connect a microphone "
+                "and try again."
+            )
+            return
+
+        fmt = self.choose_audio_format(device)
+
+        if fmt is None:
+            QMessageBox.warning(
+                self, "Unsupported microphone",
+                "Your microphone does not support the required "
+                "16-bit PCM recording format at 44.1 or 48 kHz."
+            )
+            return
+
+        self.audio_data = bytearray()
+        self.elapsed = 0
+        self.audio_device = device
+        self.audio_format = fmt
+
+        self.audio_source = QAudioSource(
+            self.audio_device, self.audio_format, self
+        )
+
+        self.audio_source.stateChanged.connect(
+            self.on_audio_state_changed
+        )
+
+        try:
+            self.audio_io = self.audio_source.start()
+
+            if self.audio_io is None:
+                raise RuntimeError("Could not start microphone input.")
+
+            self.audio_io.readyRead.connect(self.read_audio)
+
+        except Exception as e:
+            self.audio_source.stop()
+            self.audio_source = None
+            QMessageBox.critical(
+                self, "Recording error", str(e)
+            )
+            return
+
+        self.recording = True
+        self.paused = False
+
+        self.timer.start(1000)
+        self.waveform.reset()
+        self.waveform.set_recording(True)
+
+        self.record_btn.setEnabled(False)
+        self.pause_btn.setEnabled(True)
+        self.stop_btn.setEnabled(True)
+        self.record_hint.setText("Recording in progress...")
+        self.status_label.setText("● RECORDING")
+        self.status_label.setStyleSheet(
+            f"color:{RED}; font-weight:bold;"
+        )
+
+    def read_audio(self):
+        if not self.recording or self.paused:
+            return
+
+        if not self.audio_io:
+            return
+
+        try:
+            chunk = bytes(self.audio_io.readAll())
+        except Exception:
+            return
+
+        if not chunk:
+            return
+
+        self.audio_data.extend(chunk)
+
+        # Calculate a small amplitude sample for the waveform.
+        usable = len(chunk) - (len(chunk) % 2)
+        if usable >= 2:
+            samples = struct.unpack(
+                "<" + "h" * (usable // 2),
+                chunk[:usable]
+            )
+            peak = max(abs(s) for s in samples) / 32768.0
+            self.waveform.add_level(peak)
+
+    def toggle_pause(self):
+        if not self.recording or not self.audio_source:
+            return
+
+        if not self.paused:
+            self.audio_source.suspend()
+            self.paused = True
+            self.pause_btn.setText("▶  Resume")
+            self.record_hint.setText("Recording paused")
+            self.status_label.setText("Ⅱ PAUSED")
+            self.status_label.setStyleSheet(
+                f"color:{PURPLE}; font-weight:bold;"
+            )
+        else:
+            self.audio_source.resume()
+            self.paused = False
+            self.pause_btn.setText("Ⅱ  Pause")
+            self.record_hint.setText("Recording in progress...")
+            self.status_label.setText("● RECORDING")
+            self.status_label.setStyleSheet(
+                f"color:{RED}; font-weight:bold;"
+            )
+
+    def update_timer(self):
+        if not self.recording or self.paused:
+            return
+
+        self.elapsed += 1
+        minutes = self.elapsed // 60
+        seconds = self.elapsed % 60
+        self.time_label.setText(
+            f"{minutes:02d}:{seconds:02d}"
+        )
+
+    def stop_recording(self):
+        if not self.recording:
+            return
+
+        self.recording = False
+        self.paused = False
+        self.timer.stop()
+
+        if self.audio_source:
+            self.audio_source.stop()
+            self.audio_source.deleteLater()
+            self.audio_source = None
+
+        self.waveform.set_recording(False)
+
+        self.record_btn.setEnabled(True)
+        self.pause_btn.setEnabled(False)
+        self.pause_btn.setText("Ⅱ  Pause")
+        self.stop_btn.setEnabled(False)
+
+        self.status_label.setText("READY")
+        self.status_label.setStyleSheet(
+            f"color:{GREEN}; font-weight:bold;"
+        )
+        self.record_hint.setText("Recording finished.")
+
+        if len(self.audio_data) < 2:
+            QMessageBox.information(
+                self, "Empty recording",
+                "No audio was captured. Check your microphone "
+                "permissions and try again."
+            )
+            self.reset_recorder()
+            return
+
+        filename = datetime.now().strftime(
+            "VoxNote_%Y-%m-%d_%H-%M-%S.wav"
+        )
+        path = RECORDINGS_DIR / filename
+
+        try:
+            with wave.open(str(path), "wb") as wav:
+                wav.setnchannels(
+                    self.audio_format.channelCount()
+                )
+                wav.setsampwidth(2)
+                wav.setframerate(
+                    self.audio_format.sampleRate()
+                )
+                wav.writeframes(bytes(self.audio_data))
+
+            self.current_file = path
+            self.refresh_recordings()
+            self.select_file(path)
+
+            QMessageBox.information(
+                self, "Recording saved",
+                f"Your recording has been saved:\n{filename}"
+            )
+
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Save failed",
+                f"Could not save recording:\n{e}"
+            )
+
+        self.reset_recorder()
+
+    def reset_recorder(self):
+        self.audio_data = bytearray()
+        self.time_label.setText("00:00")
+        self.elapsed = 0
+        self.audio_io = None
+
+    def on_audio_state_changed(self, state):
+        if not self.audio_source:
+            return
+
+        if self.audio_source.error() != QAudioSource.Error.NoError:
+            self.record_hint.setText(
+                "Audio input problem. Check microphone permissions."
+            )
+
+    # ---------------- LIBRARY ----------------
+
+    def refresh_recordings(self):
+        self.recording_list.clear()
+
+        files = sorted(
+            RECORDINGS_DIR.glob("*.wav"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True
+        )
+
+        for path in files:
+            try:
+                with wave.open(str(path), "rb") as wav:
+                    duration = wav.getnframes() / wav.getframerate()
+            except Exception:
+                duration = 0
+
+            mins = int(duration // 60)
+            secs = int(duration % 60)
+
+            modified = datetime.fromtimestamp(
+                path.stat().st_mtime
+            ).strftime("%d %b • %I:%M %p")
+
+            item = QListWidgetItem(
+                f"🎙  {path.stem}\n"
+                f"      {mins:02d}:{secs:02d}   •   {modified}"
+            )
+            item.setData(Qt.ItemDataRole.UserRole, str(path))
+            self.recording_list.addItem(item)
+
+        self.count_label.setText(
+            f"{len(files)} FILE{'S' if len(files) != 1 else ''}"
+        )
+
+    def selected_path(self):
+        item = self.recording_list.currentItem()
+
+        if not item:
+            return None
+
+        return Path(item.data(Qt.ItemDataRole.UserRole))
+
+    def select_file(self, path):
+        for i in range(self.recording_list.count()):
+            item = self.recording_list.item(i)
+            if Path(item.data(Qt.ItemDataRole.UserRole)) == path:
+                self.recording_list.setCurrentItem(item)
+                break
+
+    def on_selection_changed(self):
+        path = self.selected_path()
+
+        if path:
+            self.playing_label.setText(path.stem)
+        else:
+            self.playing_label.setText("No recording selected")
+
+    def rename_recording(self):
+        path = self.selected_path()
+
+        if not path or not path.exists():
+            QMessageBox.information(
+                self, "Select recording",
+                "Choose a recording first."
+            )
+            return
+
+        name, ok = QInputDialog.getText(
+            self, "Rename recording",
+            "New recording name:",
+            text=path.stem
+        )
+
+        if not ok:
+            return
+
+        name = name.strip()
+
+        if not name:
+            return
+
+        invalid = '<>:"/\\|?*'
+        if any(char in name for char in invalid):
+            QMessageBox.warning(
+                self, "Invalid name",
+                "The name contains characters that cannot be used."
+            )
+            return
+
+        new_path = path.with_name(name + ".wav")
+
+        if new_path.exists():
+            QMessageBox.warning(
+                self, "Name already exists",
+                "A recording with that name already exists."
+            )
+            return
+
+        try:
+            path.rename(new_path)
+            self.refresh_recordings()
+            self.select_file(new_path)
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Rename failed", str(e)
+            )
+
+    def delete_recording(self):
+        path = self.selected_path()
+
+        if not path or not path.exists():
+            QMessageBox.information(
+                self, "Select recording",
+                "Choose a recording first."
+            )
+            return
+
+        answer = QMessageBox.question(
+            self, "Delete recording",
+            f"Delete '{path.stem}' permanently?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.No
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        if self.playing_file == path:
+            self.player.stop()
+            self.playing_file = None
+
+        try:
+            path.unlink()
+            self.refresh_recordings()
+            self.playing_label.setText("No recording selected")
+            self.play_btn.setText("▶  Play selected recording")
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Delete failed", str(e)
+            )
+
+    # ---------------- PLAYBACK ----------------
+
+    def play_selected(self, item=None):
+        path = self.selected_path()
+
+        if not path or not path.exists():
+            QMessageBox.information(
+                self, "Select recording",
+                "Choose a recording to play."
+            )
+            return
+
+        if self.recording:
+            QMessageBox.information(
+                self, "Recording active",
+                "Stop recording before playing audio."
+            )
+            return
+
+        if self.playing_file == path and (
+            self.player.playbackState()
+            == QMediaPlayer.PlaybackState.PlayingState
+        ):
+            self.player.pause()
+            return
+
+        self.playing_file = path
+        self.playing_label.setText(path.stem)
+        self.player.setSource(
+            QUrl.fromLocalFile(str(path.resolve()))
+        )
+        self.player.play()
+        self.play_btn.setText("Ⅱ  Pause playback")
+
+    def toggle_playback(self):
+        state = self.player.playbackState()
+
+        if state == QMediaPlayer.PlaybackState.PlayingState:
+            self.player.pause()
+        elif state == QMediaPlayer.PlaybackState.PausedState:
+            self.player.play()
+        else:
+            self.play_selected()
+
+    def on_playback_state(self, state):
+        if state == QMediaPlayer.PlaybackState.PlayingState:
+            self.play_btn.setText("Ⅱ  Pause playback")
+        else:
+            self.play_btn.setText("▶  Play selected recording")
+
+    def on_player_error(self, error, message):
+        if error != QMediaPlayer.Error.NoError:
+            self.play_btn.setText("▶  Play selected recording")
+            self.record_hint.setText(
+                "Playback error: " + message
+            )
+
+
+# ---------------- GRIDOS ENTRY ----------------
+
+def build(shell):
+    return VoxNote(shell)
+
+
+# ---------------- STANDALONE PREVIEW ----------------
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = build(None)
+    window.resize(480, 800)
+    window.setWindowTitle("VoxNote")
+    window.show()
+    sys.exit(app.exec())
