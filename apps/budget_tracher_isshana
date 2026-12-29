@@ -1,0 +1,528 @@
+
+import sys
+import json
+from pathlib import Path
+from datetime import date, datetime
+
+from PyQt6.QtCore import Qt, QDate
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QFrame, QLineEdit, QDialog, QFormLayout, QComboBox, QDoubleSpinBox,
+    QDateEdit, QMessageBox, QScrollArea, QProgressBar, QInputDialog,
+    QSizePolicy
+)
+
+APP_META = {
+    "id": "pennywise",
+    "name": "PennyWise",
+    "sub": "Expense & Budget Tracker",
+    "icon": "calculator"
+}
+
+# Midnight Purple palette
+BG = "#09070f"
+PANEL = "#15111f"
+PANEL2 = "#1d172b"
+BORDER = "#30253f"
+PURPLE = "#a78bfa"
+PURPLE_DARK = "#7c3aed"
+TEXT = "#f5f3ff"
+MUTED = "#a49ab5"
+GREEN = "#4ade80"
+RED = "#fb7185"
+GOLD = "#fbbf24"
+
+DATA_DIR = Path.home() / ".gridos"
+DATA_FILE = DATA_DIR / "pennywise_data.json"
+
+
+def money(value):
+    return "₹{:,.2f}".format(float(value))
+
+
+def load_data():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if DATA_FILE.exists():
+        try:
+            data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("transactions", [])
+                data.setdefault("monthly_budget", 10000.0)
+                return data
+        except Exception:
+            pass
+    return {"transactions": [], "monthly_budget": 10000.0}
+
+
+def save_data(data):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_FILE.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False),
+        encoding="utf-8"
+    )
+
+
+def card(parent_layout, title, value, accent=PURPLE, subtitle=None):
+    frame = QFrame()
+    frame.setObjectName("panel")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(14, 12, 14, 12)
+    layout.setSpacing(5)
+
+    t = QLabel(title.upper())
+    t.setObjectName("muted")
+    t.setStyleSheet("font-size:10px; font-weight:800; letter-spacing:1px;")
+
+    v = QLabel(value)
+    v.setStyleSheet(f"font-size:20px; font-weight:900; color:{accent};")
+
+    layout.addWidget(t)
+    layout.addWidget(v)
+
+    if subtitle:
+        s = QLabel(subtitle)
+        s.setObjectName("muted")
+        s.setStyleSheet("font-size:10px;")
+        layout.addWidget(s)
+
+    parent_layout.addWidget(frame)
+    return v
+
+
+class TransactionDialog(QDialog):
+    def __init__(self, parent=None, transaction=None):
+        super().__init__(parent)
+        self.setWindowTitle("Transaction")
+        self.setMinimumWidth(310)
+        self.setStyleSheet("""
+            QDialog { background:#100c18; color:#f5f3ff; }
+            QLabel { color:#f5f3ff; }
+            QLineEdit, QComboBox, QDoubleSpinBox, QDateEdit {
+                background:#1d172b; color:#f5f3ff;
+                border:1px solid #40334f; border-radius:9px;
+                padding:9px; min-height:22px;
+            }
+            QPushButton {
+                background:#7c3aed; color:white; border:0;
+                border-radius:10px; padding:11px; font-weight:800;
+            }
+            QPushButton#cancel { background:#30253f; }
+        """)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 18, 18, 18)
+        root.setSpacing(12)
+
+        heading = QLabel("ADD TRANSACTION" if not transaction else "EDIT TRANSACTION")
+        heading.setStyleSheet("font-size:16px; font-weight:900; color:#c4b5fd;")
+        root.addWidget(heading)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.kind = QComboBox()
+        self.kind.addItems(["Expense", "Income"])
+
+        self.amount = QDoubleSpinBox()
+        self.amount.setRange(0.01, 999999999)
+        self.amount.setDecimals(2)
+        self.amount.setPrefix("₹ ")
+
+        self.category = QComboBox()
+        self.category.addItems([
+            "Food", "Transport", "Shopping", "Bills", "Entertainment",
+            "Education", "Health", "Travel", "Personal", "Other",
+            "Salary", "Allowance", "Gift", "Other income"
+        ])
+
+        self.note = QLineEdit()
+        self.note.setPlaceholderText("e.g. Lunch, bus pass...")
+
+        self.day = QDateEdit()
+        self.day.setCalendarPopup(True)
+        self.day.setDisplayFormat("dd MMM yyyy")
+        self.day.setDate(QDate.currentDate())
+
+        form.addRow("Type", self.kind)
+        form.addRow("Amount", self.amount)
+        form.addRow("Category", self.category)
+        form.addRow("Note", self.note)
+        form.addRow("Date", self.day)
+        root.addLayout(form)
+
+        buttons = QHBoxLayout()
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("cancel")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("Save transaction")
+        save.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        root.addLayout(buttons)
+
+        if transaction:
+            self.kind.setCurrentText(transaction.get("type", "Expense"))
+            self.amount.setValue(float(transaction.get("amount", 0)))
+            self.category.setCurrentText(transaction.get("category", "Other"))
+            self.note.setText(transaction.get("note", ""))
+            self.day.setDate(QDate.fromString(transaction.get("date", ""), "yyyy-MM-dd"))
+
+    def values(self):
+        return {
+            "type": self.kind.currentText(),
+            "amount": round(self.amount.value(), 2),
+            "category": self.category.currentText(),
+            "note": self.note.text().strip(),
+            "date": self.day.date().toString("yyyy-MM-dd")
+        }
+
+
+class PennyWise(QWidget):
+    def __init__(self, shell=None):
+        super().__init__()
+        self.shell = shell
+        self.data = load_data()
+        self.filter_text = ""
+        self.init_ui()
+        self.refresh()
+
+    def init_ui(self):
+        self.setWindowTitle("PennyWise")
+        self.setMinimumSize(360, 600)
+        self.setStyleSheet(f"""
+            QWidget {{
+                background:{BG}; color:{TEXT};
+                font-family:'Segoe UI', sans-serif; font-size:12px;
+            }}
+            QFrame#panel {{
+                background:{PANEL}; border:1px solid {BORDER};
+                border-radius:15px;
+            }}
+            QLabel#muted {{ color:{MUTED}; }}
+            QLineEdit, QDateEdit {{
+                background:{PANEL2}; border:1px solid {BORDER};
+                border-radius:10px; padding:10px; color:{TEXT};
+            }}
+            QPushButton {{
+                background:{PANEL2}; color:{TEXT}; border:1px solid {BORDER};
+                border-radius:10px; padding:9px 12px; font-weight:700;
+            }}
+            QPushButton:hover {{ border-color:{PURPLE}; }}
+            QPushButton#primary {{
+                background:{PURPLE_DARK}; border:0; color:white;
+            }}
+            QPushButton#danger {{
+                color:{RED}; border-color:#5b2638;
+            }}
+            QProgressBar {{
+                background:#2a2236; border:0; border-radius:5px;
+                height:9px; text-align:center;
+            }}
+            QProgressBar::chunk {{
+                background:{PURPLE}; border-radius:5px;
+            }}
+            QScrollArea {{ border:0; background:transparent; }}
+        """)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(12)
+
+        header = QHBoxLayout()
+        brand = QVBoxLayout()
+        name = QLabel("PennyWise")
+        name.setStyleSheet("font-size:24px; font-weight:900; color:#c4b5fd;")
+        sub = QLabel("MAKE EVERY RUPEE COUNT")
+        sub.setObjectName("muted")
+        sub.setStyleSheet("font-size:9px; letter-spacing:1.5px; font-weight:800;")
+        brand.addWidget(name)
+        brand.addWidget(sub)
+        header.addLayout(brand)
+        header.addStretch()
+
+        self.add_btn = QPushButton("+ Add")
+        self.add_btn.setObjectName("primary")
+        self.add_btn.clicked.connect(self.add_transaction)
+        header.addWidget(self.add_btn)
+        root.addLayout(header)
+
+        month_row = QHBoxLayout()
+        month_label = QLabel("MONTH OVERVIEW")
+        month_label.setObjectName("muted")
+        month_label.setStyleSheet("font-weight:900; letter-spacing:1px;")
+        month_row.addWidget(month_label)
+        month_row.addStretch()
+
+        self.month = QDateEdit()
+        self.month.setCalendarPopup(True)
+        self.month.setDisplayFormat("MMM yyyy")
+        self.month.setDate(QDate.currentDate().addDays(1 - QDate.currentDate().day()))
+        self.month.setFixedWidth(120)
+        self.month.dateChanged.connect(self.refresh)
+        month_row.addWidget(self.month)
+        root.addLayout(month_row)
+
+        stats = QHBoxLayout()
+        stats.setSpacing(9)
+        self.income_value = card(stats, "Income", "₹0", GREEN)
+        self.expense_value = card(stats, "Expenses", "₹0", RED)
+        self.balance_value = card(stats, "Balance", "₹0", PURPLE)
+        root.addLayout(stats)
+
+        budget_panel = QFrame()
+        budget_panel.setObjectName("panel")
+        budget_layout = QVBoxLayout(budget_panel)
+        budget_layout.setContentsMargins(15, 13, 15, 13)
+        budget_layout.setSpacing(9)
+
+        budget_top = QHBoxLayout()
+        budget_title = QLabel("MONTHLY BUDGET")
+        budget_title.setStyleSheet("font-weight:900; letter-spacing:1px;")
+        budget_top.addWidget(budget_title)
+        budget_top.addStretch()
+        self.budget_edit = QPushButton("Set budget")
+        self.budget_edit.clicked.connect(self.set_budget)
+        budget_top.addWidget(self.budget_edit)
+        budget_layout.addLayout(budget_top)
+
+        budget_values = QHBoxLayout()
+        self.budget_spent = QLabel("₹0 spent")
+        self.budget_spent.setStyleSheet("font-size:17px; font-weight:900;")
+        self.budget_left = QLabel("₹0 left")
+        self.budget_left.setObjectName("muted")
+        budget_values.addWidget(self.budget_spent)
+        budget_values.addStretch()
+        budget_values.addWidget(self.budget_left)
+        budget_layout.addLayout(budget_values)
+
+        self.budget_bar = QProgressBar()
+        self.budget_bar.setTextVisible(False)
+        budget_layout.addWidget(self.budget_bar)
+        self.budget_hint = QLabel("Your spending progress will appear here.")
+        self.budget_hint.setObjectName("muted")
+        budget_layout.addWidget(self.budget_hint)
+        root.addWidget(budget_panel)
+
+        section = QHBoxLayout()
+        title = QLabel("Transactions")
+        title.setStyleSheet("font-size:17px; font-weight:900;")
+        section.addWidget(title)
+        section.addStretch()
+        self.count_label = QLabel("0 entries")
+        self.count_label.setObjectName("muted")
+        section.addWidget(self.count_label)
+        root.addLayout(section)
+
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("⌕  Search notes or categories...")
+        self.search.textChanged.connect(self.on_search)
+        root.addWidget(self.search)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list_host = QWidget()
+        self.list_layout = QVBoxLayout(self.list_host)
+        self.list_layout.setContentsMargins(0, 0, 3, 0)
+        self.list_layout.setSpacing(8)
+        self.list_layout.addStretch()
+        self.scroll.setWidget(self.list_host)
+        root.addWidget(self.scroll, 1)
+
+        footer = QLabel("PRIVATE • OFFLINE • SAVED ON THIS DEVICE")
+        footer.setObjectName("muted")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setStyleSheet("font-size:9px; letter-spacing:1px;")
+        root.addWidget(footer)
+
+    def selected_month(self):
+        d = self.month.date()
+        return d.toString("yyyy-MM")
+
+    def month_transactions(self):
+        month = self.selected_month()
+        return [
+            t for t in self.data["transactions"]
+            if str(t.get("date", "")).startswith(month)
+        ]
+
+    def refresh(self, *_):
+        transactions = self.month_transactions()
+        income = sum(float(t.get("amount", 0)) for t in transactions if t.get("type") == "Income")
+        expenses = sum(float(t.get("amount", 0)) for t in transactions if t.get("type") == "Expense")
+        balance = income - expenses
+        budget = float(self.data.get("monthly_budget", 0))
+        remaining = budget - expenses
+
+        self.income_value.setText(money(income))
+        self.expense_value.setText(money(expenses))
+        self.balance_value.setText(money(balance))
+        self.balance_value.setStyleSheet(
+            f"font-size:20px; font-weight:900; color:{GREEN if balance >= 0 else RED};"
+        )
+
+        self.budget_spent.setText(money(expenses) + " spent")
+        self.budget_left.setText(money(remaining) + " left")
+        progress = int(min(100, (expenses / budget * 100) if budget > 0 else 0))
+        self.budget_bar.setValue(progress)
+        self.budget_bar.setStyleSheet(
+            f"QProgressBar::chunk {{ background:{RED if expenses > budget else PURPLE}; border-radius:5px; }}"
+        )
+        if budget <= 0:
+            self.budget_hint.setText("Set a monthly budget to track your spending.")
+        elif expenses > budget:
+            self.budget_hint.setText(f"Budget exceeded by {money(expenses - budget)}.")
+        else:
+            self.budget_hint.setText(f"{progress}% of your monthly budget used.")
+
+        self.render_transactions(transactions)
+
+    def render_transactions(self, transactions):
+        while self.list_layout.count() > 1:
+            item = self.list_layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        query = self.filter_text.lower()
+        shown = [
+            t for t in transactions
+            if query in t.get("note", "").lower()
+            or query in t.get("category", "").lower()
+            or query in t.get("type", "").lower()
+        ]
+        shown.sort(key=lambda t: (t.get("date", ""), t.get("id", "")), reverse=True)
+        self.count_label.setText(f"{len(shown)} entries")
+
+        if not shown:
+            empty = QFrame()
+            empty.setObjectName("panel")
+            box = QVBoxLayout(empty)
+            box.setContentsMargins(15, 25, 15, 25)
+            msg = QLabel("No transactions yet")
+            msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            msg.setStyleSheet("font-size:15px; font-weight:900; color:#c4b5fd;")
+            hint = QLabel("Tap + Add to record your first one.")
+            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            hint.setObjectName("muted")
+            box.addWidget(msg)
+            box.addWidget(hint)
+            self.list_layout.insertWidget(0, empty)
+            return
+
+        for t in shown:
+            self.list_layout.insertWidget(
+                self.list_layout.count() - 1,
+                self.transaction_row(t)
+            )
+
+    def transaction_row(self, transaction):
+        row = QFrame()
+        row.setObjectName("panel")
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(11, 10, 10, 10)
+        layout.setSpacing(9)
+
+        is_income = transaction.get("type") == "Income"
+        color = GREEN if is_income else RED
+
+        icon = QLabel("↗" if is_income else "↘")
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setFixedSize(34, 34)
+        icon.setStyleSheet(
+            f"background:#242033; color:{color}; border-radius:11px; font-size:18px; font-weight:900;"
+        )
+        layout.addWidget(icon)
+
+        details = QVBoxLayout()
+        title = QLabel(transaction.get("note") or transaction.get("category", "Transaction"))
+        title.setStyleSheet("font-weight:800;")
+        subtitle = QLabel(
+            f"{transaction.get('category', 'Other')}  •  {transaction.get('date', '')}"
+        )
+        subtitle.setObjectName("muted")
+        subtitle.setStyleSheet("font-size:10px;")
+        details.addWidget(title)
+        details.addWidget(subtitle)
+        layout.addLayout(details, 1)
+
+        amount = QLabel(("+ " if is_income else "− ") + money(transaction.get("amount", 0)))
+        amount.setStyleSheet(f"font-weight:900; color:{color};")
+        layout.addWidget(amount)
+
+        more = QPushButton("⋯")
+        more.setFixedWidth(34)
+        more.clicked.connect(lambda checked=False, t=transaction: self.edit_transaction(t))
+        layout.addWidget(more)
+        return row
+
+    def on_search(self, text):
+        self.filter_text = text
+        self.render_transactions(self.month_transactions())
+
+    def add_transaction(self):
+        dialog = TransactionDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            t = dialog.values()
+            t["id"] = datetime.now().strftime("%Y%m%d%H%M%S%f")
+            self.data["transactions"].append(t)
+            save_data(self.data)
+            self.month.setDate(QDate.fromString(t["date"], "yyyy-MM-dd").addDays(
+                1 - QDate.fromString(t["date"], "yyyy-MM-dd").day()
+            ))
+            self.refresh()
+
+    def edit_transaction(self, transaction):
+        menu = QMessageBox(self)
+        menu.setWindowTitle("Transaction")
+        menu.setText("What would you like to do?")
+        edit_btn = menu.addButton("Edit", QMessageBox.ButtonRole.AcceptRole)
+        delete_btn = menu.addButton("Delete", QMessageBox.ButtonRole.DestructiveRole)
+        menu.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        menu.exec()
+
+        clicked = menu.clickedButton()
+        if clicked == edit_btn:
+            dialog = TransactionDialog(self, transaction)
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                updated = dialog.values()
+                transaction.update(updated)
+                save_data(self.data)
+                self.refresh()
+        elif clicked == delete_btn:
+            confirm = QMessageBox.question(
+                self, "Delete transaction",
+                "Delete this transaction permanently?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            if confirm == QMessageBox.StandardButton.Yes:
+                self.data["transactions"] = [
+                    t for t in self.data["transactions"]
+                    if t.get("id") != transaction.get("id")
+                ]
+                save_data(self.data)
+                self.refresh()
+
+    def set_budget(self):
+        current = float(self.data.get("monthly_budget", 10000))
+        value, ok = QInputDialog.getDouble(
+            self, "Monthly budget", "Set your monthly spending budget (₹):",
+            current, 0, 999999999, 2
+        )
+        if ok:
+            self.data["monthly_budget"] = value
+            save_data(self.data)
+            self.refresh()
+
+
+def build(shell):
+    return PennyWise(shell)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = build(None)
+    window.resize(480, 800)
+    window.show()
+    sys.exit(app.exec())
